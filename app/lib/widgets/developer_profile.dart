@@ -121,13 +121,15 @@ class HomeDeveloperButton extends StatelessWidget {
 
 /// The bell stays available after dismissing the startup dialog.
 class HomeUpdateButton extends StatelessWidget {
-  const HomeUpdateButton({super.key});
+  const HomeUpdateButton({super.key, this.fallback = const SizedBox.shrink()});
+
+  final Widget fallback;
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
     valueListenable: fridayPendingUpdate,
     builder: (context, release, _) {
-      if (release == null) return const SizedBox.shrink();
+      if (release == null) return fallback;
       return IconButton(
         tooltip: 'Update available',
         onPressed: () => showFridayWebsiteUpdateDialog(context, release),

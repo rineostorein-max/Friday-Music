@@ -5,7 +5,7 @@ repository: https://github.com/gokadzev/Musify
 issue_tracker: https://github.com/gokadzev/Musify/issues
 
 publish_to: 'none'
-version: 15.0.0+1500 # run update.sh after changing the version
+version: 15.0.1+1501 # run update.sh after changing the version
 
 environment:
   sdk: '>=3.14.0 <4.0.0'

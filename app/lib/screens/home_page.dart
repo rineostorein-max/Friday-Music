@@ -387,11 +387,16 @@ class _HomePageState extends State<HomePage> {
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverAppBar(
-            title: const Text(appDisplayName),
+            title: const FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(appDisplayName, maxLines: 1, softWrap: false),
+            ),
             leading: const ExcludeSemantics(child: SizedBox(width: 56)),
             actions: const [
-              HomeUpdateButton(),
-              SizedBox(width: 56, child: HomeDeveloperButton()),
+              SizedBox(
+                width: 56,
+                child: HomeUpdateButton(fallback: HomeDeveloperButton()),
+              ),
             ],
             backgroundColor: Colors.transparent,
             surfaceTintColor: Colors.transparent,

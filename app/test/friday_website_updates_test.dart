@@ -97,14 +97,18 @@ void main() {
     fridayPendingUpdate.value = null;
     addTearDown(() => fridayPendingUpdate.value = null);
     await tester.pumpWidget(
-      const MaterialApp(home: Scaffold(body: HomeUpdateButton())),
+      const MaterialApp(
+        home: Scaffold(body: HomeUpdateButton(fallback: HomeDeveloperButton())),
+      ),
     );
     expect(find.byTooltip('Update available'), findsNothing);
+    expect(find.byTooltip('Developer information'), findsOneWidget);
     fridayPendingUpdate.value = const FridayWebsiteRelease(
       '14.2.3',
       'Bug fixes',
     );
     await tester.pump();
+    expect(find.byTooltip('Developer information'), findsNothing);
     await tester.tap(find.byTooltip('Update available'));
     await tester.pumpAndSettle();
     expect(find.text('Update Available (v14.2.3)'), findsOneWidget);
@@ -118,9 +122,10 @@ void main() {
     fridayPendingUpdate.value = null;
     await tester.pump();
     expect(find.byTooltip('Update available'), findsNothing);
+    expect(find.byTooltip('Developer information'), findsOneWidget);
   });
 
-  testWidgets('No Thanks dismisses; Update launches the external website', (
+  testWidgets('No Thanks dismisses; Update opens the website download flow', (
     tester,
   ) async {
     final opened = <(Uri, LaunchMode)>[];
@@ -157,7 +162,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Update'));
     await tester.pumpAndSettle();
-    expect(opened, [(fridayUpdateWebsite, LaunchMode.externalApplication)]);
+    expect(opened, [
+      (fridayUpdateDownloadPage, LaunchMode.externalApplication),
+    ]);
     expect(fridayUpdateWebsite.hasQuery, isFalse);
+    expect(fridayUpdateDownloadPage.queryParameters['auto_download'], 'true');
   });
 }

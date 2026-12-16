@@ -12,6 +12,9 @@ bool _showingUpdateDialog = false;
 const _site = 'https://rineostorein-max.github.io/FridayMusicApp/';
 final fridayUpdateManifest = Uri.parse('${_site}update.json');
 final fridayUpdateWebsite = Uri.parse(_site);
+final fridayUpdateDownloadPage = fridayUpdateWebsite.replace(
+  queryParameters: const {'auto_download': 'true'},
+);
 const fridayDefaultReleaseNotes = 'Bug fixes and improvements.';
 // Set by Android release packaging from the same versionCode written to the APK.
 const fridayInstalledVersionCode = int.fromEnvironment(
@@ -161,7 +164,7 @@ Future<void> _showUpdateDialog(
   try {
     final opened =
         await (openWebsite ?? (url, mode) => launchUrl(url, mode: mode))(
-          fridayUpdateWebsite,
+          fridayUpdateDownloadPage,
           LaunchMode.externalApplication,
         );
     if (opened) return;
@@ -173,7 +176,7 @@ Future<void> _showUpdateDialog(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Open the download page in your browser'),
-        content: SelectableText(fridayUpdateWebsite.toString()),
+        content: SelectableText(fridayUpdateDownloadPage.toString()),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
