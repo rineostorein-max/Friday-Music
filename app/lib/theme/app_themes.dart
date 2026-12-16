@@ -1,0 +1,321 @@
+/*
+ *     Copyright (C) 2026 Valeri Gokadze
+ *
+ *     Musify is free software: you can redistribute it and/or modify
+ *     it under the terms of the GNU General Public License as published by
+ *     the Free Software Foundation, either version 3 of the License, or
+ *     (at your option) any later version.
+ *
+ *     Musify is distributed in the hope that it will be useful,
+ *     but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *     GNU General Public License for more details.
+ *
+ *     You should have received a copy of the GNU General Public License
+ *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ *
+ *     For more information about Musify, including how to contribute,
+ *     please visit: https://github.com/gokadzev/Musify
+ */
+
+import 'package:dynamic_color/dynamic_color.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:musify/widgets/liquid_glass.dart';
+import 'package:musify/services/settings_manager.dart';
+
+ThemeMode themeMode = getThemeMode(themeModeSetting);
+Brightness brightness = getBrightnessFromThemeMode(themeMode);
+
+const _pureBlack = Color(0xFF000000);
+const _pureBlackElevated = Color(0xFF0A0A0A);
+const _pureBlackContainer = Color(0xFF121212);
+const _pureBlackContainerHigh = Color(0xFF1A1A1A);
+
+ColorScheme _withPureBlackSurfaces(ColorScheme scheme) => scheme.copyWith(
+  surface: _pureBlack,
+  surfaceDim: _pureBlack,
+  surfaceContainerLowest: _pureBlack,
+  surfaceContainerLow: _pureBlackElevated,
+  surfaceContainer: _pureBlackContainer,
+  surfaceContainerHigh: _pureBlackContainerHigh,
+  surfaceContainerHighest: _pureBlackContainerHigh,
+);
+
+Brightness getBrightnessFromThemeMode(ThemeMode mode) => switch (mode) {
+  ThemeMode.light => Brightness.light,
+  ThemeMode.dark => Brightness.dark,
+  ThemeMode.system =>
+    SchedulerBinding.instance.platformDispatcher.platformBrightness,
+};
+
+ThemeMode getThemeMode(int themeModeIndex) {
+  const themeModes = ThemeMode.values;
+  if (themeModeIndex >= 0 && themeModeIndex < themeModes.length) {
+    return themeModes[themeModeIndex];
+  }
+  return ThemeMode.system;
+}
+
+/// Reuses complete light/dark pairs. Any appearance change invalidates the
+/// pair together instead of interpolating a partially updated palette.
+class LokifyThemeCache {
+  (Color, Color, bool)? _key;
+  late (ThemeData, ThemeData) _value;
+
+  (ThemeData light, ThemeData dark) resolve({
+    required Color accent,
+    required bool followSystem,
+    required bool pureBlack,
+    Color? systemLight,
+    Color? systemDark,
+  }) {
+    final light = (followSystem ? systemLight : null) ?? accent;
+    final dark = (followSystem ? systemDark : null) ?? accent;
+    final key = (light, dark, pureBlack);
+    if (_key != key) {
+      _value = (
+        getAppTheme(ColorScheme.fromSeed(seedColor: light), pureBlack: false),
+        getAppTheme(
+          ColorScheme.fromSeed(seedColor: dark, brightness: Brightness.dark),
+          pureBlack: pureBlack,
+        ),
+      );
+      _key = key;
+    }
+    return _value;
+  }
+}
+
+/// Resolves one coherent palette for every mounted route and overlay.
+class LokifyAccentTheme extends StatefulWidget {
+  const LokifyAccentTheme({required this.builder, super.key});
+
+  final Widget Function(BuildContext context, ThemeData light, ThemeData dark)
+  builder;
+
+  @override
+  State<LokifyAccentTheme> createState() => _LokifyAccentThemeState();
+}
+
+class _LokifyAccentThemeState extends State<LokifyAccentTheme> {
+  final _cache = LokifyThemeCache();
+
+  @override
+  Widget build(BuildContext context) {
+    return DynamicColorBuilder(
+      builder: (systemLight, systemDark) =>
+          ValueListenableBuilder<LokifyAccent>(
+            valueListenable: lokifyAccent,
+            builder: (context, accent, _) {
+              final (light, dark) = _cache.resolve(
+                accent: accent.color,
+                followSystem: accent.followSystem,
+                pureBlack: usePureBlackColor.value,
+                systemLight: systemLight?.primary,
+                systemDark: systemDark?.primary,
+              );
+              return widget.builder(context, light, dark);
+            },
+          ),
+    );
+  }
+}
+
+ThemeData getAppTheme(ColorScheme colorScheme, {bool? pureBlack}) {
+  final base = colorScheme.brightness == Brightness.light
+      ? ThemeData.light()
+      : ThemeData.dark();
+
+  final isLight = colorScheme.brightness == Brightness.light;
+  final isPureBlack =
+      colorScheme.brightness == Brightness.dark &&
+      (pureBlack ?? usePureBlackColor.value);
+
+  final bgColor = isLight
+      ? colorScheme.surface
+      : (isPureBlack ? _pureBlack : null);
+
+  final cardBgColor = isLight
+      ? colorScheme.surfaceContainerLow
+      : (isPureBlack ? _pureBlackElevated : null);
+
+  // modified color scheme for pure black theme
+  final effectiveColorScheme = isPureBlack
+      ? _withPureBlackSurfaces(colorScheme)
+      : colorScheme;
+
+  return ThemeData(
+    brightness: effectiveColorScheme.brightness,
+    scaffoldBackgroundColor: bgColor ?? effectiveColorScheme.surface,
+    colorScheme: effectiveColorScheme,
+    cardColor: cardBgColor,
+    cardTheme: base.cardTheme.copyWith(
+      elevation: 0,
+      color: cardBgColor,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+    ),
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: bgColor,
+      foregroundColor: effectiveColorScheme.primary,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      centerTitle: true,
+      titleTextStyle: TextStyle(
+        fontSize: 30,
+        fontFamily: 'paytoneOne',
+        fontWeight: FontWeight.w500,
+        color: effectiveColorScheme.primary,
+        letterSpacing: -0.5,
+      ),
+      toolbarHeight: 64,
+      iconTheme: IconThemeData(
+        color: effectiveColorScheme.onSurfaceVariant,
+        size: 24,
+      ),
+      actionsIconTheme: IconThemeData(
+        color: effectiveColorScheme.onSurfaceVariant,
+        size: 24,
+      ),
+    ),
+    listTileTheme: base.listTileTheme.copyWith(
+      textColor: effectiveColorScheme.primary,
+      iconColor: effectiveColorScheme.primary,
+    ),
+    sliderTheme: base.sliderTheme.copyWith(
+      year2023: false,
+      trackHeight: 12,
+      activeTrackColor: effectiveColorScheme.primary,
+      thumbColor: effectiveColorScheme.primary,
+      thumbSize: WidgetStateProperty.all(const Size(6, 30)),
+    ),
+    tabBarTheme: base.tabBarTheme.copyWith(
+      indicatorColor: effectiveColorScheme.primary,
+      labelColor: effectiveColorScheme.primary,
+    ),
+    bottomSheetTheme: base.bottomSheetTheme.copyWith(
+      backgroundColor: isLight
+          ? colorScheme.surfaceContainerLow
+          : (isPureBlack ? _pureBlackElevated : null),
+    ),
+    chipTheme: base.chipTheme.copyWith(
+      shape: const StadiumBorder(),
+      side: BorderSide(
+        color: effectiveColorScheme.outlineVariant.withValues(alpha: .64),
+      ),
+    ),
+    inputDecorationTheme: base.inputDecorationTheme.copyWith(
+      filled: true,
+      isDense: true,
+      fillColor: isLight
+          ? colorScheme.surfaceContainerHighest
+          : (isPureBlack
+                ? _pureBlackContainerHigh
+                : colorScheme.surfaceContainerHigh),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(25),
+        borderSide: BorderSide(
+          color: effectiveColorScheme.outlineVariant.withValues(alpha: .6),
+        ),
+      ),
+      contentPadding: const EdgeInsets.fromLTRB(18, 14, 20, 14),
+    ),
+    dialogTheme: base.dialogTheme.copyWith(
+      backgroundColor: isLight
+          ? colorScheme.surfaceContainerLow
+          : (isPureBlack ? _pureBlackContainer : null),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    navigationBarTheme: base.navigationBarTheme.copyWith(
+      backgroundColor: bgColor,
+      elevation: 0,
+      height: 61,
+      indicatorColor: effectiveColorScheme.primaryContainer.withValues(
+        alpha: .88,
+      ),
+      indicatorShape: const StadiumBorder(),
+      iconTheme: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return IconThemeData(
+            color: effectiveColorScheme.onPrimaryContainer,
+            size: 24,
+          );
+        }
+        return IconThemeData(
+          color: effectiveColorScheme.onSurfaceVariant,
+          size: 24,
+        );
+      }),
+      labelTextStyle: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.selected)) {
+          return TextStyle(
+            color: effectiveColorScheme.onSurface,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          );
+        }
+        return TextStyle(
+          color: effectiveColorScheme.onSurfaceVariant,
+          fontSize: 12,
+          fontWeight: FontWeight.w500,
+        );
+      }),
+    ),
+    navigationRailTheme: base.navigationRailTheme.copyWith(
+      backgroundColor: bgColor,
+      elevation: 0,
+      indicatorColor: effectiveColorScheme.primaryContainer,
+      selectedIconTheme: IconThemeData(
+        color: effectiveColorScheme.onPrimaryContainer,
+        size: 24,
+      ),
+      unselectedIconTheme: IconThemeData(
+        color: effectiveColorScheme.onSurfaceVariant,
+        size: 24,
+      ),
+      selectedLabelTextStyle: TextStyle(
+        color: effectiveColorScheme.onSurface,
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+      ),
+      unselectedLabelTextStyle: TextStyle(
+        color: effectiveColorScheme.onSurfaceVariant,
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
+    ),
+    popupMenuTheme: base.popupMenuTheme.copyWith(
+      color: glassOverlayColor(effectiveColorScheme),
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: glassOutline(effectiveColorScheme, strong: true),
+      ),
+    ),
+    dividerTheme: base.dividerTheme.copyWith(
+      color: effectiveColorScheme.outlineVariant,
+      thickness: 1,
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: effectiveColorScheme.secondaryContainer,
+      closeIconColor: effectiveColorScheme.onSecondaryContainer,
+      contentTextStyle: TextStyle(
+        color: effectiveColorScheme.onSecondaryContainer,
+        fontWeight: FontWeight.w500,
+      ),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: effectiveColorScheme.outlineVariant,
+          width: 0.2,
+        ),
+      ),
+      elevation: 0,
+      actionTextColor: effectiveColorScheme.secondary,
+    ),
+    visualDensity: VisualDensity.adaptivePlatformDensity,
+    useMaterial3: true,
+  );
+}

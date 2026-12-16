@@ -1,0 +1,872 @@
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart' show AudioProcessingState;
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:musify/constants/app_brand.dart';
+import 'package:musify/extensions/l10n.dart';
+import 'package:musify/main.dart' show audioHandler;
+import 'package:musify/services/echo_discovery.dart';
+import 'package:musify/services/home_discovery_policy.dart';
+import 'package:musify/services/home_song_catalog.dart';
+import 'package:musify/services/router_service.dart';
+import 'package:musify/services/settings_manager.dart' show offlineMode;
+import 'package:musify/widgets/hero_play_pause.dart';
+import 'package:musify/widgets/liquid_glass.dart';
+import 'package:musify/widgets/song_catalog_rows.dart';
+import 'package:youtube_music_explode_dart/youtube_music_explode_dart.dart'
+    show MusicAlbum, MusicArtist;
+
+class EchoDiscovery extends StatefulWidget {
+  const EchoDiscovery({
+    super.key,
+    required this.feed,
+    required this.onRefresh,
+    this.edition = 0,
+    this.activeSong,
+    this.playing = false,
+    this.catalog,
+    this.startupPreview,
+    this.category = HomeCategory.malayalam,
+    this.onCategoryChanged,
+  });
+  final Future<EchoDiscoveryFeed> feed;
+  final VoidCallback onRefresh;
+  final int edition;
+  final String? activeSong;
+  final bool playing;
+  final HomeSongCatalog? catalog;
+  final EchoDiscoveryFeed? startupPreview;
+  final HomeCategory category;
+  final ValueChanged<HomeCategory>? onCategoryChanged;
+
+  @override
+  State<EchoDiscovery> createState() => _EchoDiscoveryState();
+}
+
+class _EchoDiscoveryState extends State<EchoDiscovery>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+  final _page = PageController(viewportFraction: .93, keepPage: false);
+  HomeCategory? _standaloneCategory;
+  HomeCategory get _category => _standaloneCategory ?? widget.category;
+  int _index = 0;
+  final _previous = <int, Set<String>>{};
+  final _visible = <int, Set<String>>{};
+  Set<String> _previousArtists = {}, _visibleArtists = {};
+
+  @override
+  void didUpdateWidget(EchoDiscovery oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.category != widget.category) {
+      _previous.clear();
+      _visible.clear();
+      _previousArtists = _visibleArtists = {};
+    }
+    if (oldWidget.edition != widget.edition ||
+        oldWidget.category != widget.category) {
+      if (oldWidget.category == widget.category) {
+        _previous
+          ..clear()
+          ..addAll(_visible);
+        _previousArtists = _visibleArtists;
+      }
+      _index = 0;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _page.hasClients) _page.jumpToPage(0);
+      });
+    }
+  }
+
+  Future<void> _playMix(List<Map> songs, String title, [int index = 0]) async {
+    if (songs.isEmpty || index < 0 || index >= songs.length) return;
+    await audioHandler.playPlaylistSong(
+      playlist: {'title': title, 'list': songs},
+      songIndex: index,
+    );
+  }
+
+  Future<void> _toggleHero(List<Map> songs, int index) async {
+    if (widget.activeSong == songs[index]['ytid']) {
+      if (widget.playing) {
+        await audioHandler.pause();
+      } else if (audioHandler.playbackState.value.processingState ==
+          AudioProcessingState.completed) {
+        await audioHandler.playAgain();
+      } else {
+        await audioHandler.play();
+      }
+      return;
+    }
+    await _playMix(songs, '$appDisplayName · ${_category.label}', index);
+  }
+
+  @override
+  void dispose() {
+    _page.dispose();
+    super.dispose();
+  }
+
+  void _filter(HomeCategory category) {
+    if (category == _category) return;
+    if (_page.hasClients) _page.jumpToPage(0);
+    if (widget.onCategoryChanged case final onChanged?) {
+      onChanged(category);
+    } else {
+      setState(() {
+        _standaloneCategory = category;
+        _previous.clear();
+        _visible.clear();
+        _previousArtists = _visibleArtists = {};
+        _index = 0;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          key: const ValueKey('lokify-home-categories'),
+          height: (MediaQuery.textScalerOf(context).scale(14) + 32).clamp(
+            46.0,
+            76.0,
+          ),
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context)
+                .copyWith(scrollbars: false),
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: HomeCategory.values.length,
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (_, index) {
+                final category = HomeCategory.values[index];
+                return ChoiceChip(
+                  label: Text(category.label),
+                  labelStyle: theme.textTheme.labelLarge,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 5),
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  selected: _category == category,
+                  onSelected: (_) => _filter(category),
+                  showCheckmark: false,
+                  shape: const StadiumBorder(),
+                  backgroundColor: theme.colorScheme.surfaceContainerHigh
+                      .withValues(alpha: .61),
+                  selectedColor: theme.colorScheme.primaryContainer.withValues(
+                    alpha: .94,
+                  ),
+                  side: BorderSide(
+                    color: theme.colorScheme.outlineVariant.withValues(
+                      alpha: .58,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        FutureBuilder<EchoDiscoveryFeed>(
+          future: widget.feed,
+          builder: (context, snapshot) {
+            final fetching =
+                snapshot.connectionState == ConnectionState.waiting;
+            final feed = snapshot.data?.category == _category
+                ? snapshot.data
+                : null;
+            final catalog = widget.catalog;
+            if (catalog == null || !catalog.noRepeat) {
+              return _buildSections(context, fetching ? null : feed, fetching);
+            }
+            return ListenableBuilder(
+              listenable: catalog,
+              builder: (context, _) {
+                // Freeze loaded top shelves for this edition. Otherwise new
+                // albums/artists above All Songs push the list down mid-swipe.
+                final live =
+                    catalog.length == 0 ||
+                        (!fetching && (feed?.songs.isNotEmpty ?? false))
+                    ? (feed?.songs.isNotEmpty == true
+                          ? feed
+                          : widget.startupPreview?.category == _category
+                          ? widget.startupPreview
+                          : feed)
+                    : EchoDiscoveryFeed(
+                        catalog.albums,
+                        catalog.songs.take(60).toList(growable: false),
+                        artists: catalog.artists,
+                        category: _category,
+                        taste: feed?.taste ?? const HomeTaste(),
+                      );
+                return _buildSections(
+                  context,
+                  live,
+                  catalog.length == 0 && (fetching || catalog.loading),
+                );
+              },
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSections(
+    BuildContext context,
+    EchoDiscoveryFeed? feed,
+    bool fetching,
+  ) {
+    final theme = Theme.of(context);
+    final noRepeat = widget.catalog?.noRepeat ?? false;
+    final editorial = noRepeat || offlineMode.value
+        ? const <Map>[]
+        : editorialHomeSongs(_category);
+    final sources = [...?feed?.songs, ...editorial];
+    final taste = feed?.taste ?? const HomeTaste();
+    List<Map> makeShelf(
+      int salt, {
+      int? limit,
+      Set<String> exclude = const {},
+    }) {
+      final candidates = sources.where((s) => !exclude.contains(s['ytid']));
+      final useTaste = _category != HomeCategory.trending;
+      return noRepeat
+          ? rankFreshHomeSongs(
+              candidates,
+              taste,
+              limit: limit,
+              useTaste: useTaste,
+            )
+          : rankHomeSongs(
+              candidates,
+              taste,
+              edition: widget.edition,
+              salt: salt,
+              previous: _previous[salt] ?? const {},
+              limit: limit,
+              useTaste: useTaste,
+            );
+    }
+
+    final picks = makeShelf(0, limit: 7);
+    final excluded = picks.take(4).map((s) => s['ytid'].toString()).toSet();
+    final suggestions = makeShelf(5, limit: 12, exclude: excluded);
+    final more = makeShelf(
+      9,
+      limit: 12,
+      exclude: suggestions.take(4).map((s) => s['ytid'].toString()).toSet(),
+    );
+    final List<(String, Map)> artists = noRepeat
+        ? [
+            for (final (artist, song)
+                in feed?.artists ?? const <(MusicArtist, Map)>[])
+              (
+                artist.name,
+                {
+                  ...song,
+                  'homeArtistId': artist.id,
+                  if (artist.thumbnailUrl != null)
+                    'lowResImage': artist.thumbnailUrl,
+                },
+              ),
+          ]
+        : rankDiscoveryArtists(
+            makeShelf(17, limit: 35),
+            previous: _previousArtists,
+          );
+    if (!fetching) {
+      for (final (salt, section) in [(0, picks), (5, suggestions), (9, more)]) {
+        _visible[salt] = section
+            .take(4)
+            .map((song) => song['ytid'].toString())
+            .toSet();
+      }
+      _visibleArtists = artists
+          .take(4)
+          .map((artist) => homeArtistKey(artist.$1))
+          .toSet();
+    }
+    final moreTitle = _category == HomeCategory.malayalam
+        ? 'More Malayalam songs'
+        : 'More ${_category.label} songs';
+    if (sources.isEmpty) {
+      if (fetching) return const LinearProgressIndicator(minHeight: 2);
+      if (offlineMode.value) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: Column(
+          children: [
+            Text(
+              _category == HomeCategory.trending
+                  ? 'Trending chart unavailable'
+                  : noRepeat
+                  ? 'No new songs found for ${_category.label}'
+                  : 'No songs found for ${_category.label}',
+            ),
+            TextButton(
+              onPressed: widget.catalog?.hasMore == true
+                  ? () => unawaited(widget.catalog!.loadNext(retry: true))
+                  : widget.onRefresh,
+              child: const Text('Try again'),
+            ),
+          ],
+        ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 3),
+        SizedBox(
+          height: (MediaQuery.sizeOf(context).width * .79).clamp(232.0, 370.0),
+          child: PageView.builder(
+            controller: _page,
+            padEnds: false,
+            onPageChanged: (i) => setState(() => _index = i),
+            itemCount: picks.length,
+            itemBuilder: (context, i) => Padding(
+              padding: const EdgeInsetsDirectional.only(end: 8),
+              child: _FeatureCard(
+                key: ValueKey('lokify-feature-$i'),
+                song: Map<String, dynamic>.from(picks[i]),
+                onTap: () => unawaited(_toggleHero(picks, i)),
+                playing:
+                    widget.playing && widget.activeSong == picks[i]['ytid'],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Center(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: List.generate(
+              picks.length,
+              (i) => AnimatedContainer(
+                duration: const Duration(milliseconds: 150),
+                height: 5,
+                width: i == _index ? 18 : 5,
+                margin: const EdgeInsets.symmetric(horizontal: 2),
+                decoration: BoxDecoration(
+                  color: i == _index
+                      ? theme.colorScheme.primary
+                      : theme.colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(5),
+                ),
+              ),
+            ),
+          ),
+        ),
+        _Heading(
+          title: 'Quick picks',
+          action: TextButton(
+            onPressed: suggestions.isEmpty
+                ? null
+                : () => unawaited(_playMix(suggestions, 'Quick picks')),
+            child: const Text('Play all'),
+          ),
+        ),
+        _SongShelf(
+          key: ValueKey('mix-${_category.name}-${widget.edition}'),
+          songs: suggestions,
+          activeSong: widget.activeSong,
+          playing: widget.playing,
+          catalog: widget.catalog,
+          onPlay: (i) => unawaited(_playMix(suggestions, 'Quick picks', i)),
+        ),
+        _Heading(
+          title: moreTitle,
+          action: IconButton(
+            icon: const Icon(Icons.refresh_rounded),
+            tooltip: 'Refresh song picks',
+            onPressed: fetching ? null : widget.onRefresh,
+          ),
+        ),
+        if (fetching) const LinearProgressIndicator(minHeight: 2),
+        _SongShelf(
+          key: ValueKey('more-songs-${_category.name}-${widget.edition}'),
+          listKey: const ValueKey('more-horizontal-song-catalog'),
+          songs: more,
+          activeSong: widget.activeSong,
+          playing: widget.playing,
+          catalog: widget.catalog,
+          onPlay: (i) => unawaited(_playMix(more, moreTitle, i)),
+        ),
+        if (feed?.releases.isNotEmpty ?? false) ...[
+          const _Heading(title: 'Albums'),
+          _AlbumShelf(albums: feed!.releases),
+        ],
+        if (artists.isNotEmpty) ...[
+          const _Heading(title: 'Artists'),
+          _ArtistShelf(
+            key: ValueKey('artist-${_category.name}-${widget.edition}'),
+            artists: artists,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Heading extends StatelessWidget {
+  const _Heading({required this.title, this.action});
+  final String title;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(4, 22, 0, 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+        ),
+        if (action != null) action!,
+      ],
+    ),
+  );
+}
+
+class _FeatureCard extends StatelessWidget {
+  const _FeatureCard({
+    super.key,
+    required this.song,
+    required this.onTap,
+    required this.playing,
+  });
+  final Map<String, dynamic> song;
+  final VoidCallback onTap;
+  final bool playing;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: '${playing ? 'Pause' : 'Play'} ${song['title']}',
+    child: Material(
+      color: Theme.of(context).colorScheme.primaryContainer,
+      borderRadius: BorderRadius.circular(28),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _Art(url: song['highResImage']?.toString(), width: 680),
+            const _CoverSheen(),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, .42, 1],
+                  colors: [
+                    Color(0x63000000),
+                    Color(0x00000000),
+                    Color(0xef090817),
+                  ],
+                ),
+              ),
+            ),
+            Positioned(
+              top: 14,
+              left: 14,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: const Color(0x8f181521),
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  child: Text(
+                    appFeatureLabel,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 1.3,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 16,
+              right: 12,
+              bottom: 16,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          song['title']?.toString() ?? '',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 26,
+                            height: 1.1,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Text(
+                          song['movie']?.toString() ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: Colors.white,
+                    child: LokifyHeroPlaybackIcon(playing: playing),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _CoverSheen extends StatelessWidget {
+  const _CoverSheen();
+
+  @override
+  Widget build(BuildContext context) => const IgnorePointer(
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          stops: [0, .31, .63],
+          colors: [Color(0x53FFFFFF), Color(0x0DFFFFFF), Colors.transparent],
+        ),
+      ),
+    ),
+  );
+}
+
+class _Art extends StatelessWidget {
+  const _Art({required this.url, required this.width});
+  final String? url;
+  final int width;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = Theme.of(context).colorScheme;
+    final placeholder = ColoredBox(
+      color: c.secondaryContainer,
+      child: Center(
+        child: Icon(
+          Icons.graphic_eq_rounded,
+          color: c.onSecondaryContainer,
+          size: 40,
+        ),
+      ),
+    );
+    if (url == null || !url!.startsWith('https://')) return placeholder;
+    return CachedNetworkImage(
+      imageUrl: url!,
+      memCacheWidth: width,
+      fit: BoxFit.cover,
+      placeholder: (_, _) => placeholder,
+      errorWidget: (_, _, _) => placeholder,
+    );
+  }
+}
+
+class _SongShelf extends StatelessWidget {
+  const _SongShelf({
+    super.key,
+    required this.songs,
+    required this.activeSong,
+    required this.playing,
+    required this.onPlay,
+    this.catalog,
+    this.listKey = const ValueKey('horizontal-song-catalog'),
+  });
+  final Key listKey;
+  final List<Map> songs;
+  final String? activeSong;
+  final bool playing;
+  final ValueChanged<int> onPlay;
+  final HomeSongCatalog? catalog;
+
+  @override
+  Widget build(BuildContext context) => catalog == null
+      ? _buildShelf(context)
+      : ListenableBuilder(
+          listenable: catalog!,
+          builder: (context, _) => _buildShelf(context),
+        );
+
+  Widget _buildShelf(BuildContext context) {
+    const perPage = 4;
+    final seen = songs.map((song) => song['ytid']).toSet();
+    final items = [
+      ...songs,
+      ...?catalog?.songs.where((song) => seen.add(song['ytid'])),
+    ];
+    final chunks = (items.length + perPage - 1) ~/ perPage;
+    final canLoad = catalog?.hasMore ?? false;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = (constraints.maxWidth * .94).clamp(184.0, 440.0);
+        return SizedBox(
+          height: 270,
+          child: NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (notification.depth == 0 &&
+                  notification.metrics.axis == Axis.horizontal &&
+                  notification.metrics.extentAfter < width * 1.3 &&
+                  ((notification is ScrollUpdateNotification &&
+                          (notification.scrollDelta ?? 0) > 0) ||
+                      (notification is OverscrollNotification &&
+                          notification.overscroll > 0))) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (context.mounted && catalog != null)
+                    unawaited(catalog!.loadNext());
+                });
+              }
+              return false;
+            },
+            child: ListView.separated(
+              key: listKey,
+              scrollDirection: Axis.horizontal,
+              itemCount: chunks + (canLoad ? 1 : 0),
+              separatorBuilder: (_, _) => const SizedBox(width: 9),
+              itemBuilder: (_, page) => SizedBox(
+                width: width,
+                child: page == chunks
+                    ? CatalogLoadStatus(catalog: catalog!)
+                    : Column(
+                        children: [
+                          for (
+                            var i = page * perPage;
+                            i < (page + 1) * perPage && i < items.length;
+                            i++
+                          )
+                            Padding(
+                              key: ValueKey(items[i]['ytid']),
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: CatalogSongRow(
+                                song: items[i],
+                                playing: playing,
+                                activeSong: activeSong,
+                                onPlay: i < songs.length
+                                    ? () => onPlay(i)
+                                    : null,
+                              ),
+                            ),
+                        ],
+                      ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _AlbumShelf extends StatelessWidget {
+  const _AlbumShelf({required this.albums});
+  final List<MusicAlbum> albums;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: 158,
+    child: ListView.separated(
+      scrollDirection: Axis.horizontal,
+      itemCount: albums.length,
+      separatorBuilder: (_, _) => const SizedBox(width: 8),
+      itemBuilder: (context, index) {
+        final album = albums[index];
+        return SizedBox(
+          width: 110,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(14),
+            onTap: () => context.push(
+              NavigationManager.albumPath(context, album.id),
+              extra: {
+                'ytid': album.id,
+                'title': album.title,
+                'image': album.thumbnailUrl,
+              },
+            ),
+            child: Column(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(13),
+                  child: SizedBox.square(
+                    dimension: 106,
+                    child: _Art(url: album.thumbnailUrl, width: 210),
+                  ),
+                ),
+                const SizedBox(height: 7),
+                Text(
+                  album.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ),
+  );
+}
+
+class _ArtistShelf extends StatelessWidget {
+  const _ArtistShelf({super.key, required this.artists});
+  final List<(String, Map)> artists;
+
+  @override
+  Widget build(BuildContext context) {
+    if (artists.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 128,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: artists.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 8),
+        itemBuilder: (context, index) {
+          final (artist, song) = artists[index];
+          final id = song['homeArtistId']?.toString() ?? artist;
+          return SizedBox(
+            width: 98,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => context.push(
+                NavigationManager.artistPath(context, id),
+                extra: {
+                  'title': artist,
+                  'ytid': id,
+                  'sourceSongId': song['ytid'],
+                },
+              ),
+              child: Column(
+                children: [
+                  ClipOval(
+                    child: SizedBox.square(
+                      dimension: 74,
+                      child: _Art(
+                        url: song['lowResImage']?.toString(),
+                        width: 160,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    artist,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Echo's pill-shaped shortcut grid, backed by Lokify's saved library.
+class EchoLibraryShortcuts extends StatelessWidget {
+  const EchoLibraryShortcuts({super.key, required this.onCreatePlaylist});
+  final VoidCallback onCreatePlaylist;
+
+  @override
+  Widget build(BuildContext context) {
+    final loc = context.l10n!;
+    final items = [
+      (
+        loc.offlineSongs,
+        Icons.download_for_offline_rounded,
+        '/library/userSongs/offline',
+      ),
+      (loc.likedSongs, Icons.favorite_rounded, '/library/userSongs/liked'),
+      (loc.recentlyPlayed, Icons.history_rounded, '/library/userSongs/recents'),
+      ('Create playlist', Icons.playlist_add_rounded, null),
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 10, 4, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          LayoutBuilder(
+            builder: (context, c) {
+              final width = c.maxWidth > 760
+                  ? (c.maxWidth - 30) / 4
+                  : (c.maxWidth - 10) / 2;
+              return Wrap(
+                spacing: 10,
+                runSpacing: 8,
+                children: [
+                  for (final (label, icon, path) in items)
+                    SizedBox(
+                      width: width,
+                      child: LiquidGlass(
+                        radius: 22,
+                        child: TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: Theme.of(context)
+                                .colorScheme
+                                .onSurface,
+                            alignment: AlignmentDirectional.centerStart,
+                            padding: const EdgeInsets.symmetric(horizontal: 10),
+                            minimumSize: const Size.fromHeight(48),
+                          ),
+                          onPressed: path == null
+                              ? onCreatePlaylist
+                              : () => context.push(path),
+                          child: Row(
+                            children: [
+                              Icon(icon, size: 19),
+                              const SizedBox(width: 7),
+                              Expanded(
+                                child: Text(
+                                  label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}

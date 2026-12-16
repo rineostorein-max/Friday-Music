@@ -1,0 +1,518 @@
+/*
+ *     Copyright (C) 2026 Valeri Gokadze
+ *
+ *     Musify is free software: you can redistribute it and/or modify
+ *     it under the terms of the GNU General Public License as published by
+ *     the Free Software Foundation, either version 3 of the License, or
+ *     (at your option) any later version.
+ *
+ *     Musify is distributed in the hope that it will be useful,
+ *     but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ *     GNU General Public License for more details.
+ *
+ *     You should have received a copy of the GNU General Public License
+ *     along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ *
+ *
+ *     For more information about Musify, including how to contribute,
+ *     please visit: https://github.com/gokadzev/Musify
+ */
+
+import 'dart:async';
+
+import 'package:app_links/app_links.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+import 'package:hive_ce_flutter/hive_flutter.dart';
+import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:musify/constants/app_brand.dart';
+import 'package:musify/extensions/l10n.dart';
+import 'package:musify/localization/app_localizations.dart';
+import 'package:musify/services/audio_service.dart';
+import 'package:musify/services/auto_offline_monitor.dart';
+import 'package:musify/services/data_manager.dart';
+import 'package:musify/services/desktop_media_artwork.dart';
+import 'package:musify/services/io_service.dart';
+import 'package:musify/services/friday_website_updates.dart';
+import 'package:musify/services/linux_media_controls.dart';
+import 'package:musify/services/listening_stats_service.dart';
+import 'package:musify/services/local_files_service.dart';
+import 'package:musify/services/logger_service.dart';
+import 'package:musify/services/playlist_sharing.dart';
+import 'package:musify/services/playlists_manager.dart';
+import 'package:musify/services/router_service.dart';
+import 'package:musify/services/settings_manager.dart';
+import 'package:musify/services/update_manager.dart';
+import 'package:musify/services/windows_media_controls.dart';
+import 'package:musify/theme/app_themes.dart';
+import 'package:musify/utilities/flutter_toast.dart';
+import 'package:musify/utilities/language_utils.dart';
+import 'package:musify/utilities/platform_utils.dart';
+import 'package:musify/utilities/playlist_utils.dart';
+import 'package:musify/utilities/sharing_intent.dart';
+import 'package:musify/widgets/friday_startup.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
+
+late MusifyAudioHandler audioHandler;
+LinuxMediaControls? linuxMediaControls;
+WindowsMediaControls? windowsMediaControls;
+StreamSubscription<String?>? sharingIntentSubscription;
+StreamSubscription<Uri?>? appLinksSubscription;
+
+final logger = Logger();
+final appLinks = AppLinks();
+
+bool isFdroidBuild = false;
+bool isUpdateChecked = false;
+
+class Musify extends StatefulWidget {
+  const Musify({super.key});
+
+  static Future<void> updateAppState(
+    BuildContext context, {
+    ThemeMode? newThemeMode,
+    Locale? newLocale,
+  }) async {
+    context.findAncestorStateOfType<_MusifyState>()?.changeSettings(
+      newThemeMode: newThemeMode,
+      newLocale: newLocale,
+    );
+  }
+
+  @override
+  _MusifyState createState() => _MusifyState();
+}
+
+class _MusifyState extends State<Musify> with WidgetsBindingObserver {
+  late final _connectivity = AutoOfflineMonitor(mode: offlineMode);
+
+  void changeSettings({ThemeMode? newThemeMode, Locale? newLocale}) {
+    setState(() {
+      if (newThemeMode != null) {
+        themeMode = newThemeMode;
+        brightness = getBrightnessFromThemeMode(newThemeMode);
+      }
+      if (newLocale != null) {
+        languageSetting = newLocale;
+      }
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+
+    WidgetsBinding.instance.addObserver(this);
+    if (isAndroidPlatform) _connectivity.start();
+
+    if (isMobilePlatform) {
+      sharingIntentSubscription = ReceiveSharingIntent.getTextStream().listen(
+        (String? value) async {
+          await consumeYoutubeSharedTextIntent(
+            value,
+            audioHandler: audioHandler,
+            onError: (error, stackTrace) {
+              logger.log(
+                'Error while playing shared song:',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            },
+          );
+        },
+        onError: (err) {
+          logger.log('getTextStream error:', error: err);
+        },
+      );
+    }
+
+    try {
+      LicenseRegistry.addLicense(() async* {
+        final license = await rootBundle.loadString(
+          'assets/licenses/lokify-gpl.txt',
+        );
+        yield LicenseEntryWithLineBreaks([
+          'Friday Music (Musify fork)',
+        ], license);
+        final echoLicense = await rootBundle.loadString(
+          'assets/licenses/echo-gpl.txt',
+        );
+        yield LicenseEntryWithLineBreaks(['Echo Music'], echoLicense);
+      });
+      LicenseRegistry.addLicense(() async* {
+        final license = await rootBundle.loadString(
+          'assets/licenses/paytone.txt',
+        );
+        yield LicenseEntryWithLineBreaks(['paytoneOne'], license);
+      });
+    } catch (e, stackTrace) {
+      logger.log(
+        'License Registration Error',
+        error: e,
+        stackTrace: stackTrace,
+      );
+    }
+
+    if (_websiteUpdatesEnabled) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _checkWebsiteUpdate();
+      });
+    } else if (!isAndroidPlatform &&
+        !isFdroidBuild &&
+        !const bool.fromEnvironment('FRIDAY_PREVIEW')) {
+      if (shouldWeCheckUpdates.value == true) {
+        if (!isUpdateChecked && kReleaseMode) {
+          SchedulerBinding.instance.addPostFrameCallback((_) {
+            if (!offlineMode.value) {
+              unawaited(checkAppUpdates(automatic: true));
+            }
+            isUpdateChecked = true;
+          });
+        }
+      } else {
+        SchedulerBinding.instance.addPostFrameCallback((_) async {
+          if (!offlineMode.value) {
+            await fetchAnnouncementOnly();
+          }
+        });
+      }
+    }
+  }
+
+  bool _leftForeground = false;
+  bool get _websiteUpdatesEnabled =>
+      isAndroidPlatform && !isFdroidBuild && kReleaseMode;
+
+  void _checkWebsiteUpdate() => unawaited(
+    checkFridayWebsiteUpdate(
+      () =>
+          mounted ? NavigationManager.parentNavigatorKey.currentContext : null,
+    ),
+  );
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (isAndroidPlatform) {
+      if (state == AppLifecycleState.resumed) {
+        _connectivity.start();
+        if (_leftForeground && _websiteUpdatesEnabled) _checkWebsiteUpdate();
+        _leftForeground = false;
+      } else if (state == AppLifecycleState.paused ||
+          state == AppLifecycleState.hidden ||
+          state == AppLifecycleState.detached) {
+        _leftForeground = true;
+        _connectivity.pause();
+      }
+    }
+    super.didChangeAppLifecycleState(state);
+    // Persist listening stats when the app leaves the foreground. This is the
+    // reliable moment to snapshot and flush: unlike widget dispose, these
+    // callbacks are delivered before the OS suspends or terminates the process.
+    if (state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      listeningStatsService.recordListeningSessionProgress(
+        wasPlaying: audioHandler.audioPlayer.playing,
+      );
+      unawaited(listeningStatsService.flush());
+    }
+  }
+
+  @override
+  void dispose() {
+    if (isAndroidPlatform) _connectivity.pause();
+    WidgetsBinding.instance.removeObserver(this);
+
+    unawaited(linuxMediaControls?.dispose());
+    unawaited(windowsMediaControls?.dispose());
+    Hive.close();
+    unawaited(sharingIntentSubscription?.cancel());
+    unawaited(appLinksSubscription?.cancel());
+    super.dispose();
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (mounted && themeMode == ThemeMode.system) {
+      setState(() => brightness = getBrightnessFromThemeMode(themeMode));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = brightness == Brightness.dark;
+    final iconBrightness = isDark ? Brightness.light : Brightness.dark;
+
+    return LokifyAccentTheme(
+      builder: (context, light, dark) {
+        return AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle(
+            statusBarColor: Colors.transparent,
+            systemNavigationBarColor: Colors.transparent,
+            systemNavigationBarContrastEnforced: true,
+            statusBarBrightness: iconBrightness,
+            statusBarIconBrightness: iconBrightness,
+            systemNavigationBarIconBrightness: iconBrightness,
+          ),
+          child: MaterialApp.router(
+            title: appDisplayName,
+            themeMode: themeMode,
+            darkTheme: dark,
+            theme: light,
+            themeAnimationDuration: Duration.zero,
+            localizationsDelegates: [
+              AppLocalizations.delegate,
+              ...GlobalMaterialLocalizations.delegates,
+            ],
+            supportedLocales: appSupportedLocales,
+            locale: languageSetting,
+            routerConfig: NavigationManager.router,
+          ),
+        );
+      },
+    );
+  }
+}
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  if (isMobilePlatform) {
+    await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+  }
+  if (isAndroidPlatform) {
+    runApp(const FridayStartupGate(initialize: initialisation, app: Musify()));
+  } else {
+    await initialisation();
+    runApp(const Musify());
+  }
+}
+
+Future<void> initialisation() async {
+  try {
+    final paths = await Future.wait([
+      getApplicationDocumentsDirectory(),
+      getTemporaryDirectory(),
+    ]);
+    applicationDirPath = '${paths[0].path}/Musify';
+    localFilesCacheDirPath = paths[1].path;
+    await FilePaths.ensureDirectoriesExist();
+
+    Hive.init(applicationDirPath);
+
+    await Future.wait([
+      Hive.openBox('settings'),
+      Hive.openBox('user'),
+      Hive.openBox('userNoBackup'),
+      Hive.openBox('cache'),
+    ]);
+
+    // Nothing else removes cache entries nobody asks for again.
+    unawaited(cleanupOldCacheEntries());
+
+    if (isMobilePlatform) {
+      audioHandler = await AudioService.init(
+        builder: MusifyAudioHandler.new,
+        config: const AudioServiceConfig(
+          androidNotificationChannelId: 'com.gokadzev.musify',
+          androidNotificationChannelName: appDisplayName,
+          androidNotificationIcon: 'drawable/ic_launcher_foreground',
+          androidShowNotificationBadge: true,
+          androidStopForegroundOnPause: false,
+          artDownscaleWidth: 512,
+          artDownscaleHeight: 512,
+          // Handed to Android Auto on the browsable root. Without the search
+          // flag the car never offers a search box, and without the content
+          // style keys it falls back to an undifferentiated list of everything.
+          androidBrowsableRootExtras: {
+            AndroidContentStyle.supportedKey: true,
+            AndroidContentStyle.browsableHintKey:
+                AndroidContentStyle.gridItemHintValue,
+            AndroidContentStyle.playableHintKey:
+                AndroidContentStyle.listItemHintValue,
+            'android.media.browse.SEARCH_SUPPORTED': true,
+          },
+        ),
+      );
+    } else {
+      // Use the desktop audio backend without mobile service plugins.
+      JustAudioMediaKit.title = appDisplayName;
+      JustAudioMediaKit.ensureInitialized();
+      audioHandler = MusifyAudioHandler();
+    }
+
+    audioHandler.onLocalFileUnavailable = () {
+      final context = NavigationManager.parentNavigatorKey.currentContext;
+      final l10n = context?.l10n;
+      if (context == null || l10n == null) return;
+      showToast(context, l10n.localFileUnavailable);
+    };
+
+    unawaited(initializeWindowsMediaControls());
+    unawaited(initializeLinuxMediaControls());
+
+    // Init router
+    NavigationManager.instance;
+
+    try {
+      // Listen to incoming links while app is running
+      appLinksSubscription = appLinks.uriLinkStream.listen(
+        handleIncomingLink,
+        onError: (err) {
+          logger.log('URI link error:', error: err);
+        },
+      );
+    } on PlatformException {
+      logger.log('Failed to get initial uri');
+    }
+
+    if (isFdroidBuild && !offlineMode.value) {
+      unawaited(fetchAnnouncementOnly());
+    }
+  } catch (e, stackTrace) {
+    logger.log('Initialization Error', error: e, stackTrace: stackTrace);
+  }
+}
+
+Future<void> initializeWindowsMediaControls() async {
+  if (defaultTargetPlatform != TargetPlatform.windows) return;
+  final artwork = DesktopMediaArtwork();
+  final controls = WindowsMediaControls(
+    canGoNext: () => audioHandler.canSkipToNext,
+    canGoPrevious: () => audioHandler.hasPrevious,
+    navigationChanges: Listenable.merge([
+      repeatNotifier,
+      playNextSongAutomatically,
+      offlineMode,
+    ]),
+    resolveArtwork: artwork.resolve,
+    onError: (error, stackTrace) => logger.log(
+      'Windows media controls error',
+      error: error,
+      stackTrace: stackTrace,
+    ),
+  );
+  try {
+    await controls.start(audioHandler);
+    windowsMediaControls = controls;
+  } catch (error, stackTrace) {
+    logger.log(
+      'Could not initialize Windows media controls',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
+Future<void> initializeLinuxMediaControls() async {
+  if (defaultTargetPlatform != TargetPlatform.linux) return;
+
+  final artwork = DesktopMediaArtwork();
+  final controls = LinuxMediaControls(
+    handler: audioHandler,
+    skipToNext: () => audioHandler.skipToNext(
+      playWhenReady: audioHandler.shouldContinuePlayback,
+    ),
+    skipToPrevious: () => audioHandler.skipToPrevious(
+      playWhenReady: audioHandler.shouldContinuePlayback,
+    ),
+    resolveArtwork: artwork.resolve,
+    volume: () => audioHandler.volume,
+    volumeStream: audioHandler.volumeStream,
+    setVolume: audioHandler.setVolume,
+    canGoNext: () => audioHandler.canSkipToNext,
+    navigationChanges: Listenable.merge([
+      repeatNotifier,
+      playNextSongAutomatically,
+      offlineMode,
+    ]),
+    canGoPrevious: () => audioHandler.hasPrevious,
+    raise: () =>
+        const MethodChannel('musify/window').invokeMethod<void>('raise'),
+    position: () => audioHandler.currentPositionData.position,
+    onError: (error, stackTrace) => logger.log(
+      'Linux media controls error',
+      error: error,
+      stackTrace: stackTrace,
+    ),
+  );
+  try {
+    await controls.start();
+    linuxMediaControls = controls;
+  } catch (error, stackTrace) {
+    logger.log(
+      'Could not initialize Linux media controls',
+      error: error,
+      stackTrace: stackTrace,
+    );
+  }
+}
+
+void handleIncomingLink(Uri? uri) async {
+  if (uri == null || uri.scheme != 'musify' || uri.host != 'playlist') return;
+
+  if (uri.pathSegments.length < 2 || uri.pathSegments[0] != 'custom') return;
+
+  try {
+    final encodedPlaylist = uri.pathSegments[1];
+    final playlist = await PlaylistSharingService.decodeAndExpandPlaylist(
+      encodedPlaylist,
+    );
+
+    if (playlist == null) {
+      _showPlaylistError();
+      return;
+    }
+
+    // Ensure the incoming playlist has a unique id so it can be removed later
+    if (playlist['ytid'] == null || playlist['ytid'].toString().isEmpty) {
+      playlist['ytid'] = PlaylistUtils.generateCustomPlaylistId();
+    }
+
+    // Check for duplicate by title and song ytids
+    final incomingYtids = (playlist['list'] as List<dynamic>)
+        .map((s) => s['ytid'].toString())
+        .toList();
+
+    final isDuplicate = PlaylistUtils.playlistExists(
+      playlist,
+      incomingYtids,
+      userCustomPlaylists.value,
+    );
+
+    if (isDuplicate) {
+      showToast(
+        NavigationManager().context,
+        NavigationManager().context.l10n!.playlistAlreadyExists,
+      );
+    } else {
+      userCustomPlaylists.value = [...userCustomPlaylists.value, playlist];
+      unawaited(
+        addOrUpdateData<List>(
+          'user',
+          'customPlaylists',
+          userCustomPlaylists.value,
+        ),
+      );
+      showToast(
+        NavigationManager().context,
+        '${NavigationManager().context.l10n!.addedSuccess}!',
+      );
+    }
+  } catch (e) {
+    _showPlaylistError();
+  }
+}
+
+void _showPlaylistError() {
+  showToast(
+    NavigationManager().context,
+    NavigationManager().context.l10n!.failedToLoadPlaylist,
+  );
+}

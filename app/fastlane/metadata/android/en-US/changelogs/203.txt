@@ -1,0 +1,1 @@
+Home category filters and local recommendations, audio-only player improvements, folder selection and deletion, clearer Settings, and stricter music search.
