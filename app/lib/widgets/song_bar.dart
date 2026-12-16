@@ -30,6 +30,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
+import 'package:musify/screens/now_playing_page.dart';
 import 'package:musify/services/common_services.dart';
 import 'package:musify/services/playlist_download_service.dart';
 import 'package:musify/services/playlists_manager.dart';
@@ -544,16 +545,19 @@ class _SongBarState extends State<SongBar> {
   }
 
   void _handleSongTap() {
-    if (widget.onPlay != null) {
-      widget.onPlay!();
-      return;
-    }
+    if (_ytid.isEmpty) return;
 
-    if (widget.clearPlaylist) {
-      audioHandler.addPlaylistToQueue([widget.song], replace: true);
+    if (widget.onPlay case final onPlay?) {
+      onPlay();
     } else {
-      audioHandler.playSong(widget.song);
+      unawaited(
+        audioHandler.playSelectedTrack(
+          widget.song,
+          replaceQueue: widget.clearPlaylist,
+        ),
+      );
     }
+    showNowPlaying(context);
   }
 
   Widget _buildAlbumArt(ColorScheme colorScheme) {

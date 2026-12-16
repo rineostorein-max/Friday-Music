@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:musify/constants/app_brand.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart' show audioHandler;
+import 'package:musify/screens/now_playing_page.dart';
 import 'package:musify/services/echo_discovery.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
@@ -82,10 +83,12 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
 
   Future<void> _playMix(List<Map> songs, String title, [int index = 0]) async {
     if (songs.isEmpty || index < 0 || index >= songs.length) return;
-    await audioHandler.playPlaylistSong(
+    final playback = audioHandler.playPlaylistSong(
       playlist: {'title': title, 'list': songs},
       songIndex: index,
     );
+    showNowPlaying(context);
+    await playback;
   }
 
   Future<void> _toggleHero(List<Map> songs, int index) async {
