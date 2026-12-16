@@ -22,6 +22,10 @@ class _NativePlayer extends AudioPlayer {
   @override
   bool get playing => _playing;
 
+  // Match the native player's loaded-source getter when resuming playback.
+  @override
+  AudioSource? get audioSource => _loaded;
+
   @override
   ProcessingState get processingState =>
       _loaded == null ? ProcessingState.idle : ProcessingState.ready;
