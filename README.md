@@ -1,25 +1,42 @@
-# Friday Music for Android
+<p align="center"><img src="app/assets/icons/friday_music_brand.png" alt="Friday Music logo" width="108"></p>
 
-[Download the complete Flutter and Android source ZIP](https://github.com/rineostorein-max/Friday-Music/releases/download/v14.1.2-source/Friday-Music-14.1.2-source.zip)
+<h1 align="center">Friday Music</h1>
 
-This source snapshot is based on Friday Music 14.1.1. It adds the repository link in Developer and removes custom accent editing while keeping built-in colors. The ZIP contains the UI, service/data adapters, Android project, assets, tests, build instructions and license notices. Extract it to browse, modify or build your own copy. It is not an installable APK.
+<p align="center">An Android music player built with Flutter.</p>
 
-The source is distributed under GNU GPL terms in the included LICENSE. Special thanks to the original creators of [Musify](https://github.com/gokadzev/Musify) and [Echo Music](https://github.com/EchoMusicApp/Echo-Music).
+<p align="center"><a href="https://rineostorein-max.github.io/FridayMusicApp/">Official website</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/download/v14.2.2/Friday-Music.apk">Download APK</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/tag/v14.2.2">v14.2.2</a></p>
 
-## Browse the v14.2.2 Android source
+## Features
 
-The [Flutter project](app/) is the unmodified source from the v14.2.2 release.
+- **Home:** Discover music with category filters, Friday Music Selects, and Quick picks.
+- **Search:** Find tracks and browse personalized recommendations.
+- **Now Playing:** Control playback, view lyrics, and add tracks to playlists.
+- **Library:** Manage playlists, liked songs, and recently played tracks.
+- **Offline Songs:** Find and play tracks saved on your device.
 
-| Area | Location |
+## Screenshots
+
+| Preview | Preview |
+| :---: | :---: |
+| <a href="docs/screenshots/splash.jpg"><img src="docs/screenshots/splash.jpg" alt="Launch screen" width="170"></a><br>Launch screen | <a href="docs/screenshots/home.jpg"><img src="docs/screenshots/home.jpg" alt="Home and Quick picks" width="170"></a><br>Home and Quick picks |
+| <a href="docs/screenshots/search.jpg"><img src="docs/screenshots/search.jpg" alt="Search and recommendations" width="170"></a><br>Search and recommendations | <a href="docs/screenshots/now-playing.jpg"><img src="docs/screenshots/now-playing.jpg" alt="Now Playing" width="170"></a><br>Now Playing |
+| <a href="docs/screenshots/library.jpg"><img src="docs/screenshots/library.jpg" alt="Library and playlists" width="170"></a><br>Library and playlists | <a href="docs/screenshots/offline-songs.jpg"><img src="docs/screenshots/offline-songs.jpg" alt="Offline Songs" width="170"></a><br>Offline Songs |
+
+## Browse the source
+
+The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code.
+
+| Area | Files |
 | --- | --- |
 | Home | [Home screen](app/lib/screens/home_page.dart) |
-| Search UI | [Search screen](app/lib/screens/search_page.dart), [Search bar](app/lib/widgets/custom_search_bar.dart) |
-| Search and music data | [Services](app/lib/services/), [result handling](app/lib/services/music_search_results.dart), [search policy](app/lib/services/music_search_policy.dart) |
-| Library, player and Settings UI | [Screens](app/lib/screens/), [Settings](app/lib/screens/settings_page.dart), [widgets](app/lib/widgets/) |
-| Data and models | [Database](app/lib/database/), [models](app/lib/models/) |
-| Theme and assets | [Theme](app/lib/theme/), [assets](app/assets/) |
-| Android build and tests | [Android](app/android/), [tests](app/test/) |
+| Search UI | [Search screen](app/lib/screens/search_page.dart) · [Search bar](app/lib/widgets/custom_search_bar.dart) |
+| Search and music data | [Services](app/lib/services/) · [Result handling](app/lib/services/music_search_results.dart) · [Search policy](app/lib/services/music_search_policy.dart) |
+| Player and Library UI | [Screens](app/lib/screens/) · [Widgets](app/lib/widgets/) |
+| Settings | [Settings screen](app/lib/screens/settings_page.dart) |
+| Data, theme, and assets | [Database](app/lib/database/) · [Models](app/lib/models/) · [Theme](app/lib/theme/) · [Assets](app/assets/) |
+| Android build and tests | [Android](app/android/) · [Tests](app/test/) |
 | Update checker | [Website updates service](app/lib/services/friday_website_updates.dart) |
-| License and attribution | [License](app/LICENSE), [original project README](app/README.md) |
 
-The [APK release](https://github.com/rineostorein-max/Friday-Music/releases/tag/v14.2.2) and [download website](https://github.com/rineostorein-max/FridayMusicApp) are separate from this source layout.
+## License and attribution
+
+Friday Music is based on [Musify](https://github.com/gokadzev/Musify), which credits [Harsh-23/Musify](https://github.com/Harsh-23/Musify) as its original inspiration. Upstream code: Copyright © 2026 Valeri Gokadze and contributors. See the included [GNU General Public License](app/LICENSE). The album art visible in the screenshots belongs to its respective rights holders.

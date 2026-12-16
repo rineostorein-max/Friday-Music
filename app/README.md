@@ -1,145 +1,42 @@
-# Friday Music for Android
+<p align="center"><img src="assets/icons/friday_music_brand.png" alt="Friday Music logo" width="108"></p>
 
-Friday Music is the continuation of the Lokify Android fork of [Musify](https://github.com/gokadzev/Musify).
-This source is based on the 14.1.1 preview, not the old Lokify production APK.
-Android will only install an update over 14.1.1 if the package and signing
-certificate match. Do not uninstall an existing app just to try a different
-signing variant.
-The supplied Friday Music artwork is used in the Android launcher and launch screen. Core Flutter/Dart code and upstream notices remain under the terms in the included LICENSE.
+<h1 align="center">Friday Music</h1>
 
-For the original upstream project documentation and credits, see below.
+<p align="center">An Android music player built with Flutter.</p>
 
----
-
-<div align="center">
-<img src="https://github.com/gokadzev/Musify/raw/master/.github/assets/Musify-banner.png" width="100%">
-
-# Musify
-
-Unlock the full potential of music: Stream effortlessly with one app!
-
-[![Stars](https://img.shields.io/github/stars/gokadzev/Musify?style=flat-square&color=D3BEAB)](https://github.com/gokadzev/Musify/stargazers)
-[![Forks](https://img.shields.io/github/forks/gokadzev/Musify?style=flat-square&color=D3BEAB)](https://github.com/gokadzev/Musify/fork)
-[![Downloads](https://img.shields.io/github/downloads/gokadzev/Musify/total?style=flat-square&color=D3BEAB)](https://github.com/gokadzev/Musify/releases)
-[![GitHub release](https://img.shields.io/github/v/release/gokadzev/Musify?color=D3BEAB)](https://github.com/gokadzev/Musify/releases)
-[![License](https://img.shields.io/github/license/gokadzev/Musify?color=D3BEAB)](LICENSE)
-
----
-
-<a href="https://ko-fi.com/gokadzev" target="_blank" title="ko-fi">
-  <img src="https://github.com/user-attachments/assets/1c204507-d124-4b34-878b-96c39c9bb3f8"  alt="ko-fi badge" style="width: 150px;">
-</a>
-
-
-
----
+<p align="center"><a href="https://rineostorein-max.github.io/FridayMusicApp/">Official website</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/download/v14.2.2/Friday-Music.apk">Download APK</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/tag/v14.2.2">v14.2.2</a></p>
 
 ## Features
 
-<center>
-
-Online song search with suggestions <br/>
-Offline listening support <br/>
-Import & export your data and never lose it <br/>
-Optional local-network sync between your devices <br/>
-Add custom playlists with link <br/>
-Listening Recaps <br/>
-Spotify playlist import <br/>
-Radio stations <br/>
-Optimized sound experience <br/>
-SponsorBlock support <br/>
-Lyrics support <br/>
-No ads <br/>
-No subscriptions <br/>
-Built-in updater <br/>
-Built-in equalizer with presets <br/>
-21 supported languages <br/>
-Material UI & accent colors & dynamic colors (Android 12+) <br/>
-
-</center>
-
-
----
+- **Home:** Discover music with category filters, Friday Music Selects, and Quick picks.
+- **Search:** Find tracks and browse personalized recommendations.
+- **Now Playing:** Control playback, view lyrics, and add tracks to playlists.
+- **Library:** Manage playlists, liked songs, and recently played tracks.
+- **Offline Songs:** Find and play tracks saved on your device.
 
 ## Screenshots
 
-| ![Screenshot 1](https://raw.githubusercontent.com/gokadzev/Musify/master/fastlane/metadata/android/en-US/images/phoneScreenshots/01.jpg) | ![Screenshot 2](https://raw.githubusercontent.com/gokadzev/Musify/master/fastlane/metadata/android/en-US/images/phoneScreenshots/02.jpg) | ![Screenshot 3](https://raw.githubusercontent.com/gokadzev/Musify/master/fastlane/metadata/android/en-US/images/phoneScreenshots/03.jpg) | ![Screenshot 4](https://raw.githubusercontent.com/gokadzev/Musify/master/fastlane/metadata/android/en-US/images/phoneScreenshots/04.jpg) |
-|----------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------|
+| Preview | Preview |
+| :---: | :---: |
+| <a href="../docs/screenshots/splash.jpg"><img src="../docs/screenshots/splash.jpg" alt="Launch screen" width="170"></a><br>Launch screen | <a href="../docs/screenshots/home.jpg"><img src="../docs/screenshots/home.jpg" alt="Home and Quick picks" width="170"></a><br>Home and Quick picks |
+| <a href="../docs/screenshots/search.jpg"><img src="../docs/screenshots/search.jpg" alt="Search and recommendations" width="170"></a><br>Search and recommendations | <a href="../docs/screenshots/now-playing.jpg"><img src="../docs/screenshots/now-playing.jpg" alt="Now Playing" width="170"></a><br>Now Playing |
+| <a href="../docs/screenshots/library.jpg"><img src="../docs/screenshots/library.jpg" alt="Library and playlists" width="170"></a><br>Library and playlists | <a href="../docs/screenshots/offline-songs.jpg"><img src="../docs/screenshots/offline-songs.jpg" alt="Offline Songs" width="170"></a><br>Offline Songs |
 
----
+## Browse the source
 
-## Supported platforms
+This folder contains the Flutter project. No ZIP is needed to browse the code.
 
-| Platform | Status |
-|----------|--------|
-| Android  | ✅ Supported |
-| Linux    | ✅  Supported |
-| Windows    | ✅  Supported |
-| IOS    | ❌ Unsupported |
+| Area | Files |
+| --- | --- |
+| Home | [Home screen](lib/screens/home_page.dart) |
+| Search UI | [Search screen](lib/screens/search_page.dart) · [Search bar](lib/widgets/custom_search_bar.dart) |
+| Search and music data | [Services](lib/services/) · [Result handling](lib/services/music_search_results.dart) · [Search policy](lib/services/music_search_policy.dart) |
+| Player and Library UI | [Screens](lib/screens/) · [Widgets](lib/widgets/) |
+| Settings | [Settings screen](lib/screens/settings_page.dart) |
+| Data, theme, and assets | [Database](lib/database/) · [Models](lib/models/) · [Theme](lib/theme/) · [Assets](assets/) |
+| Android build and tests | [Android](android/) · [Tests](test/) |
+| Update checker | [Website updates service](lib/services/friday_website_updates.dart) |
 
----
+## License and attribution
 
-## Download
-
-
-[<img src="https://github.com/gokadzev/Musify/raw/master/.github/assets/get-it-on-github.png" alt="Get it on Github" height="80">](https://github.com/gokadzev/Musify/releases/latest)
-[<img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on Fdroid" height="80">](https://f-droid.org/packages/com.gokadzev.musify.fdroid)
-
-
----
-
-## Contributors
-
-Special thanks to all contributors for their time and effort.
-
-<a href="https://github.com/gokadzev/Musify/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=gokadzev/Musify" alt="Contributors"/>
-</a>
-
-
----
-
-## Contribute
-
-Contributions are always welcome. Please read our [contributing guidelines](https://github.com/gokadzev/Musify/blob/master/CONTRIBUTING.md) before contributing.
-
----
-
-## F.A.Q
-
-You can see frequently asked questions and their answers [here](https://github.com/gokadzev/Musify/discussions/728).
-
----
-
-## Credits
-
-[Musify](https://github.com/Harsh-23/Musify) - Original inspiration for the concept and name. It is now completely reimplemented with new design and branding.
-
-
----
-
-## License
-
-```
-Copyright © 2026 Valeri Gokadze
-
-Musify is free software licensed under GPL v3.0. You may use, modify, and distribute
-this software freely, but must keep the source code open and publicly available, retain
-all copyright notices, disclose all changes made, and use the same GPL v3.0 license.
-
-Prohibited: Closed-source distributions or commercial redistribution of modified versions.
-```
-
-See the [GNU General Public License](https://github.com/gokadzev/Musify/blob/master/LICENSE) for full details.
-
----
-
-## Disclaimer
-
-```
-Musify and its contributors do not host, own, or distribute any copyrighted audio content.
-The app provides access to content through plugins and external sources. All trademarks, songs, audio files, and related content remain the property of their respective owners and are protected by applicable copyright laws.
-Included plugins are provided for interoperability and educational purposes only. Users are solely responsible for ensuring that their use of the app complies with local laws, copyright regulations, and the terms of service of the respective content providers.
-The developers of Musify do not encourage or endorse copyright infringement and assume no liability for misuse of the software or third-party plugins.
-```
----
+Friday Music is based on [Musify](https://github.com/gokadzev/Musify), which credits [Harsh-23/Musify](https://github.com/Harsh-23/Musify) as its original inspiration. Upstream code: Copyright © 2026 Valeri Gokadze and contributors. See the included [GNU General Public License](LICENSE). The album art visible in the screenshots belongs to its respective rights holders.
