@@ -519,69 +519,74 @@ class _PlaybackControlsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return StreamBuilder<List<MediaItem>>(
-      stream: audioHandler.queue,
-      builder: (context, snapshot) {
-        return ValueListenableBuilder<AudioServiceRepeatMode>(
-          valueListenable: repeatNotifier,
-          builder: (_, repeatMode, __) {
-            return FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _PlaybackControlButton(
-                    icon: FluentIcons.previous_24_regular,
-                    isEnabled:
-                        audioHandler.hasPrevious ||
-                        repeatMode != AudioServiceRepeatMode.none,
-                    tooltip: context.l10n!.skipToPrevious,
-                    onPressed: () => audioHandler.skipToPrevious(),
-                    colorScheme: colorScheme,
-                    buttonConstraints: buttonConstraints,
-                    buttonPadding: buttonPadding,
-                    controlIconSize: controlIconSize,
-                    minButtonSize: minButtonSize,
-                    immersive: immersive,
+    return StreamBuilder<PlaybackState>(
+      stream: audioHandler.playbackState,
+      builder: (context, _) {
+        return StreamBuilder<List<MediaItem>>(
+          stream: audioHandler.queue,
+          builder: (context, snapshot) {
+            return ValueListenableBuilder<AudioServiceRepeatMode>(
+              valueListenable: repeatNotifier,
+              builder: (_, repeatMode, __) {
+                return FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _PlaybackControlButton(
+                        icon: FluentIcons.previous_24_regular,
+                        isEnabled: audioHandler.canSkipToPrevious,
+                        tooltip: context.l10n!.skipToPrevious,
+                        onPressed: () => audioHandler.skipToPrevious(),
+                        colorScheme: colorScheme,
+                        buttonConstraints: buttonConstraints,
+                        buttonPadding: buttonPadding,
+                        controlIconSize: controlIconSize,
+                        minButtonSize: minButtonSize,
+                        immersive: immersive,
+                      ),
+                      SizedBox(width: buttonSpacing),
+                      PlaybackIconButton(
+                        iconColor: immersive
+                            ? colorScheme.surface
+                            : colorScheme.onPrimary,
+                        backgroundColor: immersive
+                            ? colorScheme.onSurface
+                            : colorScheme.primary,
+                        iconSize: controlIconSize,
+                        padding: playPadding,
+                        shape: immersive
+                            ? const CircleBorder()
+                            : const StarBorder(
+                                points: 8,
+                                pointRounding: 0.8,
+                                valleyRounding: 0.2,
+                                innerRadiusRatio: 0.6,
+                              ),
+                      ),
+                      SizedBox(width: buttonSpacing),
+                      _PlaybackControlButton(
+                        icon: FluentIcons.next_24_regular,
+                        isEnabled:
+                            audioHandler.canSkipToNext ||
+                            repeatMode == AudioServiceRepeatMode.one,
+                        tooltip: context.l10n!.skipToNext,
+                        onPressed: () =>
+                            repeatMode == AudioServiceRepeatMode.one &&
+                                !audioHandler.hasNext
+                            ? audioHandler.playAgain()
+                            : audioHandler.skipToNext(),
+                        colorScheme: colorScheme,
+                        buttonConstraints: buttonConstraints,
+                        buttonPadding: buttonPadding,
+                        controlIconSize: controlIconSize,
+                        minButtonSize: minButtonSize,
+                        immersive: immersive,
+                      ),
+                    ],
                   ),
-                  SizedBox(width: buttonSpacing),
-                  PlaybackIconButton(
-                    iconColor: immersive
-                        ? colorScheme.surface
-                        : colorScheme.onPrimary,
-                    backgroundColor: immersive
-                        ? colorScheme.onSurface
-                        : colorScheme.primary,
-                    iconSize: controlIconSize,
-                    padding: playPadding,
-                    shape: immersive
-                        ? const CircleBorder()
-                        : const StarBorder(
-                            points: 8,
-                            pointRounding: 0.8,
-                            valleyRounding: 0.2,
-                            innerRadiusRatio: 0.6,
-                          ),
-                  ),
-                  SizedBox(width: buttonSpacing),
-                  _PlaybackControlButton(
-                    icon: FluentIcons.next_24_regular,
-                    isEnabled:
-                        audioHandler.hasNext ||
-                        repeatMode == AudioServiceRepeatMode.one,
-                    tooltip: context.l10n!.skipToNext,
-                    onPressed: () => repeatMode == AudioServiceRepeatMode.one
-                        ? audioHandler.playAgain()
-                        : audioHandler.skipToNext(),
-                    colorScheme: colorScheme,
-                    buttonConstraints: buttonConstraints,
-                    buttonPadding: buttonPadding,
-                    controlIconSize: controlIconSize,
-                    minButtonSize: minButtonSize,
-                    immersive: immersive,
-                  ),
-                ],
-              ),
+                );
+              },
             );
           },
         );

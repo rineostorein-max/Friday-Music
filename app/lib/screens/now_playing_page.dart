@@ -19,6 +19,8 @@
  *     please visit: https://github.com/gokadzev/Musify
  */
 
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/extensions/l10n.dart';
@@ -30,6 +32,42 @@ import 'package:musify/widgets/now_playing/bottom_actions_row.dart';
 import 'package:musify/widgets/now_playing/now_playing_artwork.dart';
 import 'package:musify/widgets/now_playing/now_playing_controls.dart';
 import 'package:musify/widgets/playback_icon_button.dart';
+
+const nowPlayingRouteName = '/now-playing';
+final _openNowPlayingNavigators = <NavigatorState>{};
+
+/// Puts the full player above the shell (and its mini player and tab bar).
+/// The optional builder lets the navigation behavior be tested independently
+/// of platform audio plugins.
+void showNowPlaying(
+  BuildContext context, {
+  WidgetBuilder? pageBuilder,
+}) {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  if (!_openNowPlayingNavigators.add(navigator)) return;
+
+  unawaited(
+    navigator
+        .push<void>(
+          PageRouteBuilder<void>(
+            settings: const RouteSettings(name: nowPlayingRouteName),
+            pageBuilder: (context, _, _) =>
+                pageBuilder?.call(context) ?? const NowPlayingPage(),
+            reverseTransitionDuration: const Duration(milliseconds: 250),
+            transitionsBuilder: (_, animation, _, child) => SlideTransition(
+              position: animation.drive(
+                Tween(begin: const Offset(0, 1), end: Offset.zero)
+                    .chain(CurveTween(curve: Curves.easeInOut)),
+              ),
+              child: child,
+            ),
+          ),
+        )
+        .whenComplete(() {
+          _openNowPlayingNavigators.remove(navigator);
+        }),
+  );
+}
 
 class NowPlayingPage extends StatefulWidget {
   const NowPlayingPage({super.key});
@@ -61,7 +99,14 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
           stream: audioHandler.mediaItem,
           builder: (context, snapshot) {
             if (snapshot.data == null || !snapshot.hasData) {
-              return const Center(child: CircularProgressIndicator());
+              return Column(
+                children: [
+                  _buildAppBar(context, null),
+                  const Expanded(
+                    child: Center(child: CircularProgressIndicator()),
+                  ),
+                ],
+              );
             }
             final metadata = snapshot.data!;
             return Stack(

@@ -28,6 +28,7 @@ import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/constants/app_constants.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
+import 'package:musify/screens/now_playing_page.dart';
 import 'package:musify/services/local_files_service.dart';
 import 'package:musify/utilities/app_utils.dart';
 import 'package:musify/utilities/flutter_toast.dart';
@@ -148,10 +149,15 @@ class _LocalFilesPageState extends State<LocalFilesPage> {
                         metadata: mapToMediaItem(files[i]),
                       ),
                 borderRadius: getItemBorderRadius(i, files.length),
-                onTap: () => audioHandler.playPlaylistSong(
-                  playlist: {'list': List<Map>.of(files)},
-                  songIndex: i,
-                ),
+                onTap: () {
+                  unawaited(
+                    audioHandler.playPlaylistSong(
+                      playlist: {'list': List<Map>.of(files)},
+                      songIndex: i,
+                    ),
+                  );
+                  showNowPlaying(context);
+                },
                 trailing: IconButton(
                   icon: const Icon(FluentIcons.delete_24_regular),
                   tooltip: l10n.removeLocalFile,

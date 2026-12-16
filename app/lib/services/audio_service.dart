@@ -41,6 +41,7 @@ import 'package:musify/services/settings_manager.dart';
 import 'package:musify/utilities/map_utils.dart';
 import 'package:musify/utilities/media_duration.dart';
 import 'package:musify/utilities/mediaitem.dart';
+import 'package:musify/utilities/playback_history.dart';
 import 'package:musify/utilities/platform_utils.dart';
 import 'package:musify/utilities/queue_entry_utils.dart';
 import 'package:rxdart/rxdart.dart';
@@ -111,7 +112,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   final List<Map> _queueList = [];
   final List<Map> _originalQueueList = [];
   final Map<String, Map> _originalQueueEntriesById = {};
-  final List<Map> _historyList = [];
+  final _history = PlaybackHistory();
   final BehaviorSubject<List<Map>> _queueMapStream =
       BehaviorSubject<List<Map>>.seeded([]);
   final QueueEntryIdManager _queueEntryIds = QueueEntryIdManager();
@@ -143,7 +144,6 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   // Playback, history, and timing limits.
   static const int _maxConsecutiveErrors = 3;
-  static const int _maxHistorySize = 50;
   static const int _queueLookahead = 3;
   static const Duration _errorRetryDelay = Duration(seconds: 2);
   static const Duration _songTransitionTimeout = Duration(seconds: 30);
@@ -210,18 +210,17 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   bool get shouldContinuePlayback =>
       _currentLoadingIndex >= 0 ? _queuePlayWhenReady : audioPlayer.playing;
 
-  int get _previousHistoryIndex {
-    final activeId = _hasCurrentQueueIndex
-        ? _queueList[_currentQueueIndex]['ytid']?.toString()
-        : null;
-    return _historyList.indexWhere(
-      (song) => song['ytid']?.toString() != activeId,
-    );
-  }
-
   bool get hasPrevious =>
       _hasCurrentQueueIndex &&
-      (_currentQueueIndex > 0 || _previousHistoryIndex >= 0);
+      (_currentQueueIndex > 0 || _history.hasPrevious(currentSong));
+
+  bool get _canRestartCurrentTrack =>
+      _currentLoadingIndex == -1 &&
+      audioPlayer.processingState != ProcessingState.idle &&
+      _playerSourceMatchesCurrentSong();
+
+  /// Previous restarts the loaded track when there is no earlier one.
+  bool get canSkipToPrevious => hasPrevious || _canRestartCurrentTrack;
 
   bool get _canDiscoverNext {
     if (!_hasCurrentQueueIndex ||
@@ -242,10 +241,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           (_canDiscoverNext && _currentLoadingIndex == -1));
 
   List<MediaControl> _controls(bool playing) {
-    final hasMultipleTracks = _queueList.length > 1;
-
     return [
-      if (hasMultipleTracks)
+      if (canSkipToPrevious)
         MediaControl.skipToPrevious
       else
         MediaControl.rewind,
@@ -747,6 +744,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           PlaybackState(
             controls: _controls(isPlaying),
             systemActions: {
+              if (canSkipToPrevious) MediaAction.skipToPrevious,
               if (canSkipToNext) MediaAction.skipToNext,
               MediaAction.seek,
               MediaAction.seekForward,
@@ -909,7 +907,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     final sourceId = mediaItem.valueOrNull?.id;
     final transition = _songTransitionCounter;
     final knownYtids = <String>{
-      for (final song in [..._queueList, ..._historyList])
+      for (final song in [..._queueList, ..._history.items])
         if (song['ytid'] != null) song['ytid'].toString(),
     };
 
@@ -967,16 +965,12 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   void _addToHistory(Map song) {
     try {
-      final historySong = cloneMap(song);
-      _historyList.insert(0, historySong);
+      _history.archive(song);
 
       // Clear manually added/auto-picked flags since song has been played
       song['isManuallyAdded'] = false;
       song['isAutoPicked'] = false;
 
-      if (_historyList.length > _maxHistorySize) {
-        _historyList.removeRange(_maxHistorySize, _historyList.length);
-      }
     } catch (e, stackTrace) {
       logger.log('Error adding to history', error: e, stackTrace: stackTrace);
     }
@@ -1079,6 +1073,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final manuallyAddedSongs = replace ? _getUnplayedManualSongs() : <Map>[];
       final shuffleAfterReplace = shuffle ?? shuffleNotifier.value;
       if (replace) {
+        // The track may not have completed before the listener chose another.
+        _history.archiveLastLoaded();
         _queueList.clear();
         _originalQueueList.clear();
         _originalQueueEntriesById.clear();
@@ -1447,6 +1443,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       if (currentTransitionId == _currentLoadingTransitionId) {
         _currentLoadingIndex = -1;
         _currentLoadingTransitionId = -1;
+        // An automatic next recommendation now becomes available to controls.
+        _updatePlaybackState(force: true);
       }
     }
   }
@@ -2200,6 +2198,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
             _lastError = e.toString();
           }),
         );
+      _history.noteLoaded(song);
       unawaited(updateRecentlyPlayed(song['ytid'], songFallback: song));
 
       _updatePlaybackState();
@@ -2317,6 +2316,43 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       transitionId: transitionId,
       playWhenReady: playWhenReady,
     );
+  }
+
+  /// Selects a user-tapped track while keeping an existing queue where asked.
+  Future<void> playSelectedTrack(Map song, {required bool replaceQueue}) async {
+    final id = song['ytid']?.toString();
+    if (id == null || id.isEmpty) return;
+    if (currentSong?['ytid']?.toString() == id) {
+      if (_currentLoadingIndex >= 0) return;
+      if (_canRestartCurrentTrack) {
+        if (audioPlayer.processingState == ProcessingState.completed) {
+          await playAgain();
+          await play();
+        } else if (!audioPlayer.playing) {
+          await play();
+        }
+        return;
+      }
+    }
+    if (replaceQueue || !_hasCurrentQueueIndex) {
+      await addPlaylistToQueue([song], replace: true);
+      return;
+    }
+
+    final existingIndex = _queueList.indexWhere(
+      (entry) => entry['ytid']?.toString() == id,
+    );
+    if (existingIndex >= 0) {
+      await _playFromQueue(existingIndex);
+    } else {
+      final nextIndex = _currentQueueIndex + 1;
+      await _insertSongToQueueInternal(
+        song,
+        nextIndex,
+        flagName: 'isManuallyAdded',
+      );
+      await _playFromQueue(nextIndex);
+    }
   }
 
   Future<void> playNext(Map song) async {
@@ -2529,10 +2565,19 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           _currentQueueIndex - 1,
           playWhenReady: playWhenReady,
         );
-      } else if (_hasCurrentQueueIndex && _previousHistoryIndex >= 0) {
-        final lastSong = cloneMap(_historyList.removeAt(_previousHistoryIndex));
-        _queueList.insert(0, lastSong);
-        _currentQueueIndex = 0;
+      } else if (_hasCurrentQueueIndex) {
+        final lastSong = _history.takePrevious(currentSong);
+        if (lastSong == null) {
+          if (_canRestartCurrentTrack) {
+            await playAgain();
+            if (playWhenReady && !audioPlayer.playing) await play();
+          }
+          return;
+        }
+        _queueList.insert(0, _queueEntryIds.createSong(lastSong));
+        // The song playing before this tap moved to position 1; preserve it
+        // for Next (and as rollback if loading the older track fails).
+        _currentQueueIndex = 1;
         _currentLoadingIndex = -1;
         _currentLoadingTransitionId = -1;
         _updateQueueMediaItems();

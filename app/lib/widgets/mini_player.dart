@@ -76,7 +76,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
             metadata: metadata,
             playbackState: data.playback,
             hasNext: audioHandler.canSkipToNext,
-            hasPrevious: audioHandler.hasPrevious,
+            hasPrevious: audioHandler.canSkipToPrevious,
           );
         },
       ),
@@ -110,23 +110,7 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
     if (_pressed != value) setState(() => _pressed = value);
   }
 
-  void _openNowPlaying() {
-    Navigator.of(context).push(
-      PageRouteBuilder<void>(
-        pageBuilder: (_, _, _) => const NowPlayingPage(),
-        reverseTransitionDuration: const Duration(milliseconds: 250),
-        transitionsBuilder: (_, animation, _, child) => SlideTransition(
-          position: animation.drive(
-            Tween(
-              begin: const Offset(0, 1),
-              end: Offset.zero,
-            ).chain(CurveTween(curve: Curves.easeInOut)),
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
+  void _openNowPlaying() => showNowPlaying(context);
 
   void _onVerticalDragEnd(DragEndDetails details) {
     if ((details.primaryVelocity ?? 0) < _swipeUpVelocity) _openNowPlaying();
@@ -416,7 +400,7 @@ class _Controls extends StatelessWidget {
           tooltip: context.l10n?.skipToPrevious ?? 'Previous track',
           onPressed: hasPrevious
               ? () {
-                  if (audioHandler.hasPrevious) {
+                  if (audioHandler.canSkipToPrevious) {
                     unawaited(audioHandler.skipToPrevious());
                   }
                 }
