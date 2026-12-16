@@ -181,6 +181,23 @@ class HomeSongCatalog extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Seed rows already chosen for this session, even if the seen ledger
+  /// contains them. Future pages still deduplicate against these rows.
+  void seedStartup(EchoDiscoveryFeed feed) {
+    _songs.addAll(
+      feed.songs.where((song) {
+        final id = song['ytid'];
+        return id is String && id.isNotEmpty && _ids.add(id);
+      }),
+    );
+    for (final album in feed.releases) {
+      _albums[album.id] = album;
+    }
+    for (final entry in feed.artists) {
+      _artists[entry.$1.id] = entry;
+    }
+  }
+
   int _append(Iterable<Map> songs) {
     final before = _songs.length;
     for (final song in songs) {

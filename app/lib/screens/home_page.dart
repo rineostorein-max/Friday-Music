@@ -34,7 +34,8 @@ import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/home_seen_ledger.dart';
 import 'package:musify/services/home_startup_preview.dart';
 import 'package:musify/services/recommendation_taste.dart';
-import 'package:musify/services/settings_manager.dart' show announcementURL;
+import 'package:musify/services/settings_manager.dart'
+    show announcementURL, offlineMode;
 import 'package:musify/utilities/app_utils.dart';
 import 'package:musify/widgets/announcement_box.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
@@ -57,6 +58,8 @@ class _HomePageState extends State<HomePage> {
   EchoDiscoveryFeed? _lastSuccessfulDiscovery;
   EchoDiscoveryFeed? _startupPreview;
   int _discoveryEdition = 0;
+  Timer? _nextBatchTimer;
+  HomeSongCatalog? _backgroundCatalog;
   bool _refreshing = false;
   HomeCategory _category = HomeCategory.malayalam;
   bool _explicitCategory = false;
@@ -103,12 +106,10 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<EchoDiscoveryFeed> _loadDiscovery() async {
-    final edition = _discoveryEdition;
-    final category = _category;
+  List<String> _preferredQueries(HomeCategory category) {
     final signals = getRecommendationSignals();
     final categoryQuery = category.label.replaceAll(' / ', ' ');
-    final queries = <String>[
+    return <String>[
       if (category != HomeCategory.trending) ...[
         for (final artist in signals.artists.take(3))
           if (artist.trim().isNotEmpty) '$categoryQuery $artist official songs',
@@ -119,8 +120,17 @@ class _HomePageState extends State<HomePage> {
                 '$categoryQuery ${value.label.replaceAll(' / ', ' ')} songs',
       ],
     ];
+  }
+
+  Future<EchoDiscoveryFeed> _loadDiscovery() async {
+    final edition = _discoveryEdition;
+    final category = _category;
     _autoPagesRemaining = 2;
-    _catalog.reset(edition, category: category, preferredQueries: queries);
+    _catalog.reset(
+      edition,
+      category: category,
+      preferredQueries: _preferredQueries(category),
+    );
     await _catalog.loadNext(initial: true);
     if (!mounted || edition != _discoveryEdition) {
       return EchoDiscoveryFeed(const [], const [], category: category);
@@ -156,6 +166,57 @@ class _HomePageState extends State<HomePage> {
       }),
     );
     return result;
+  }
+
+  Future<void> _prepareNextBatch(HomeCategory category) async {
+    if (!mounted ||
+        offlineMode.value ||
+        _category != category ||
+        hasStagedHomeStartupBatch(category)) {
+      return;
+    }
+    final shown = HomeSeenLedger.open();
+    final current = _lastSuccessfulDiscovery ?? _startupPreview;
+    final excluded = {
+      ...shown.songs,
+      ...homeStartupTrackIds(_catalog.songs),
+      ...homeStartupTrackIds(current?.songs ?? const []),
+    };
+    final background = HomeSongCatalog(ledger: HomeSeenLedger(songs: excluded));
+    _backgroundCatalog = background;
+    try {
+      background.reset(
+        DateTime.now().millisecondsSinceEpoch ~/ 60000,
+        category: category,
+        preferredQueries: _preferredQueries(category),
+      );
+      for (var page = 0; page < 6 && background.hasMore; page++) {
+        await background.loadNext(initial: page == 0);
+        if (!mounted || offlineMode.value || _category != category) return;
+        if (background.retryRequired) break;
+        if (background.length >= homeStartupBatchSize) {
+          final liveExcluded = {
+            ...excluded,
+            ...homeStartupTrackIds(_catalog.songs),
+          };
+          if (await stageHomeStartupBatch(
+            category,
+            background.songs,
+            current: _lastSuccessfulDiscovery ?? current,
+            exclude: liveExcluded,
+          )) {
+            return;
+          }
+        }
+      }
+    } on Object catch (error) {
+      logger.log('Unable to prepare next Home batch', error: error);
+    } finally {
+      if (identical(_backgroundCatalog, background)) {
+        _backgroundCatalog = null;
+        background.dispose();
+      }
+    }
   }
 
   Future<void> _refreshHome() async {
@@ -194,10 +255,37 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _category = _preferredCategory();
-    _startupPreview = readHomeStartupPreview(_category, getPlaybackTaste());
+    final taste = getPlaybackTaste();
+    final cached = openHomeStartupSession(
+      _category,
+      taste,
+      onError: (error) =>
+          logger.log('Unable to swap Home batches', error: error),
+    );
+    _startupPreview = cached ?? readHomeStartupPreview(_category, taste);
     _catalog = HomeSongCatalog(ledger: HomeSeenLedger.open())
       ..addListener(_queueNextVisiblePage);
-    _discoveryFuture = _loadDiscovery();
+    if (cached == null) {
+      _discoveryFuture = _loadDiscovery();
+    } else {
+      _catalog.reset(
+        _discoveryEdition,
+        category: _category,
+        preferredQueries: _preferredQueries(_category),
+      );
+      _catalog.seedStartup(cached);
+      _lastSuccessfulDiscovery = cached;
+      _discoveryFuture = Future.value(cached);
+      unawaited(
+        _catalog.publishShelves().catchError((Object error) {
+          logger.log('Unable to persist Home discovery IDs', error: error);
+        }),
+      );
+    }
+    final category = _category;
+    _nextBatchTimer = Timer(const Duration(seconds: 4), () {
+      unawaited(_prepareNextBatch(category));
+    });
   }
 
   BottomTabScrolls? _tabScrolls;
@@ -217,6 +305,9 @@ class _HomePageState extends State<HomePage> {
   @override
   void dispose() {
     _tabScrolls?.unregister(0, _homeScroll);
+    _nextBatchTimer?.cancel();
+    _backgroundCatalog?.dispose();
+    _backgroundCatalog = null;
     _catalog.removeListener(_queueNextVisiblePage);
     _catalog.dispose();
     _homeScroll.dispose();

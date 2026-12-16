@@ -1,5 +1,7 @@
 // A small metadata-only Home preview. Playback still resolves the normal
 // source; expiring media URLs and user listening history are never saved here.
+import 'dart:async';
+
 import 'package:hive_ce/hive_ce.dart';
 import 'package:musify/services/echo_discovery.dart';
 import 'package:musify/services/home_discovery_policy.dart';
@@ -9,7 +11,12 @@ import 'package:youtube_music_explode_dart/youtube_music_explode_dart.dart';
 
 const _prefix = 'friday_home_preview_v1_';
 const _lifetime = Duration(hours: 48);
-const _maxSongs = 36;
+const homeStartupBatchSize = 50;
+const _maxSongs = homeStartupBatchSize;
+final _openedCategories = <HomeCategory>{};
+
+String _slotsKey(HomeCategory category) =>
+    'friday_home_slots_v2_${category.name}';
 
 String _key(HomeCategory category) => '$_prefix${category.name}';
 
@@ -59,6 +66,86 @@ EchoDiscoveryFeed? readHomeStartupPreview(
   return songs.isEmpty
       ? null
       : EchoDiscoveryFeed(const [], songs, category: category, taste: taste);
+}
+
+/// Only a new process may promote a staged batch. Rebuilding Home or
+/// returning from the offline page must not consume tomorrow's list.
+EchoDiscoveryFeed? openHomeStartupSession(
+  HomeCategory category,
+  HomeTaste taste, {
+  required void Function(Object) onError,
+}) {
+  final box = Hive.isBoxOpen('cache') ? Hive.box('cache') : null;
+  if (box == null) return null;
+  final key = _slotsKey(category);
+  final raw = box.get(key);
+  final slots = raw is Map ? raw : const {};
+  final firstOpen = _openedCategories.add(category);
+  final next = firstOpen
+      ? decodeHomePreview(slots['next'], category, taste)
+      : null;
+  if (next != null && next.songs.length == homeStartupBatchSize) {
+    // Hive exposes the new value immediately. Both slots are swapped in one
+    // record so a failed write cannot delete the previous usable batch.
+    unawaited(box.put(key, {'current': slots['next']}).catchError(onError));
+    return next;
+  }
+  if (slots['current'] != null) {
+    final current = decodeHomePreview(slots['current'], category, taste);
+    if (current != null) return current;
+  }
+  final savedAt = box.get('${_key(category)}_date');
+  if (savedAt is! DateTime) return null;
+  return decodeHomePreview(box.get(_key(category)), category, taste);
+}
+
+bool hasStagedHomeStartupBatch(HomeCategory category) {
+  if (!Hive.isBoxOpen('cache')) return false;
+  final raw = Hive.box('cache').get(_slotsKey(category));
+  return raw is Map &&
+      decodeHomePreview(
+            raw['next'],
+            category,
+            const HomeTaste(),
+          )?.songs.length ==
+          homeStartupBatchSize;
+}
+
+Set<String> homeStartupTrackIds(Iterable<Map> songs) =>
+    songs.map((song) => song['ytid']).whereType<String>().toSet();
+
+/// Persist only a complete batch of clean, previously unseen metadata.
+Future<bool> stageHomeStartupBatch(
+  HomeCategory category,
+  Iterable<Map> candidates, {
+  required EchoDiscoveryFeed? current,
+  required Set<String> exclude,
+}) async {
+  if (!Hive.isBoxOpen('cache')) return false;
+  final box = Hive.box('cache');
+  final key = _slotsKey(category);
+  final raw = box.get(key);
+  final slots = raw is Map ? raw : const {};
+  if (hasStagedHomeStartupBatch(category)) return false;
+  final seen = {...exclude, ...homeStartupTrackIds(current?.songs ?? const [])};
+  final songs = candidates
+      .where(isCleanMusicMap)
+      .map(_safeTrack)
+      .where((song) {
+        final id = song['ytid'];
+        return id is String && id.isNotEmpty && seen.add(id);
+      })
+      .take(homeStartupBatchSize)
+      .toList(growable: false);
+  if (songs.length != homeStartupBatchSize) return false;
+  await box.put(key, {
+    if (slots['current'] != null)
+      'current': slots['current']
+    else if (current != null)
+      'current': encodeHomePreview(current),
+    'next': {'songs': songs},
+  });
+  return true;
 }
 
 Future<void> saveHomeStartupPreview(EchoDiscoveryFeed feed) async {
@@ -127,11 +214,16 @@ EchoDiscoveryFeed? decodeHomePreview(
   HomeTaste taste,
 ) {
   if (value is! Map) return null;
+  final seen = <String>{};
   final songs = _list(value['songs'])
       .take(_maxSongs)
       .whereType<Map>()
       .map(_safeTrack)
       .where(isCleanMusicMap)
+      .where((song) {
+        final id = song['ytid'];
+        return id is String && id.isNotEmpty && seen.add(id);
+      })
       .toList(growable: false);
   if (songs.isEmpty) return null;
   return EchoDiscoveryFeed(
