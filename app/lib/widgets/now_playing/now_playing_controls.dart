@@ -535,7 +535,7 @@ class _PlaybackControlsRow extends StatelessWidget {
                     children: [
                       _PlaybackControlButton(
                         icon: FluentIcons.previous_24_regular,
-                        isEnabled: audioHandler.hasPrevious,
+                        isEnabled: audioHandler.canSkipToPrevious,
                         tooltip: context.l10n!.skipToPrevious,
                         onPressed: () => audioHandler.skipToPrevious(),
                         colorScheme: colorScheme,

@@ -214,6 +214,14 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       _hasCurrentQueueIndex &&
       (_currentQueueIndex > 0 || _history.hasPrevious(currentSong));
 
+  bool get _canRestartCurrentTrack =>
+      _currentLoadingIndex == -1 &&
+      audioPlayer.processingState != ProcessingState.idle &&
+      _playerSourceMatchesCurrentSong();
+
+  /// Previous restarts the loaded track when there is no earlier one.
+  bool get canSkipToPrevious => hasPrevious || _canRestartCurrentTrack;
+
   bool get _canDiscoverNext {
     if (!_hasCurrentQueueIndex ||
         !playNextSongAutomatically.value ||
@@ -234,7 +242,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   List<MediaControl> _controls(bool playing) {
     return [
-      if (hasPrevious)
+      if (canSkipToPrevious)
         MediaControl.skipToPrevious
       else
         MediaControl.rewind,
@@ -736,7 +744,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           PlaybackState(
             controls: _controls(isPlaying),
             systemActions: {
-              if (hasPrevious) MediaAction.skipToPrevious,
+              if (canSkipToPrevious) MediaAction.skipToPrevious,
               if (canSkipToNext) MediaAction.skipToNext,
               MediaAction.seek,
               MediaAction.seekForward,
@@ -2314,11 +2322,22 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   Future<void> playSelectedTrack(Map song, {required bool replaceQueue}) async {
     final id = song['ytid']?.toString();
     if (id == null || id.isEmpty) return;
+    if (currentSong?['ytid']?.toString() == id) {
+      if (_currentLoadingIndex >= 0) return;
+      if (_canRestartCurrentTrack) {
+        if (audioPlayer.processingState == ProcessingState.completed) {
+          await playAgain();
+          await play();
+        } else if (!audioPlayer.playing) {
+          await play();
+        }
+        return;
+      }
+    }
     if (replaceQueue || !_hasCurrentQueueIndex) {
       await addPlaylistToQueue([song], replace: true);
       return;
     }
-    if (currentSong?['ytid']?.toString() == id) return;
 
     final existingIndex = _queueList.indexWhere(
       (entry) => entry['ytid']?.toString() == id,
@@ -2548,7 +2567,13 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         );
       } else if (_hasCurrentQueueIndex) {
         final lastSong = _history.takePrevious(currentSong);
-        if (lastSong == null) return;
+        if (lastSong == null) {
+          if (_canRestartCurrentTrack) {
+            await playAgain();
+            if (playWhenReady && !audioPlayer.playing) await play();
+          }
+          return;
+        }
         _queueList.insert(0, _queueEntryIds.createSong(lastSong));
         // The song playing before this tap moved to position 1; preserve it
         // for Next (and as rollback if loading the older track fails).

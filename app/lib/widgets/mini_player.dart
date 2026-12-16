@@ -76,7 +76,7 @@ class _MiniPlayerState extends State<MiniPlayer> {
             metadata: metadata,
             playbackState: data.playback,
             hasNext: audioHandler.canSkipToNext,
-            hasPrevious: audioHandler.hasPrevious,
+            hasPrevious: audioHandler.canSkipToPrevious,
           );
         },
       ),
@@ -400,7 +400,7 @@ class _Controls extends StatelessWidget {
           tooltip: context.l10n?.skipToPrevious ?? 'Previous track',
           onPressed: hasPrevious
               ? () {
-                  if (audioHandler.hasPrevious) {
+                  if (audioHandler.canSkipToPrevious) {
                     unawaited(audioHandler.skipToPrevious());
                   }
                 }
