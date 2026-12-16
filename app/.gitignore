@@ -57,7 +57,3 @@ android/local.properties
 *.jks
 *.keystore
 *.p12
-
-# Firebase Android client config supplied by the release workflow.
-android/app/google-services.json
-android/app/src/**/google-services.json

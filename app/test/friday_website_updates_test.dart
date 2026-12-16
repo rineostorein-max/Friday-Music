@@ -43,6 +43,7 @@ void main() {
     () async {
       final release = await loadFridayWebsiteUpdate(metadata(sample), 223);
       expect(release?.versionName, '14.1.4');
+      expect(release?.versionCode, 224);
       expect(release?.releaseNotes, fridayDefaultReleaseNotes);
     },
   );

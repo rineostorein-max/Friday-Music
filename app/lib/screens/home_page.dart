@@ -168,15 +168,29 @@ class _HomePageState extends State<HomePage> {
     return result;
   }
 
-  Future<void> _prepareNextBatch(HomeCategory category) async {
+  void _scheduleNextBatch() {
+    _nextBatchTimer?.cancel();
+    _backgroundCatalog?.dispose();
+    _backgroundCatalog = null;
+    final category = _category;
+    final edition = _discoveryEdition;
+    _nextBatchTimer = Timer(const Duration(seconds: 4), () {
+      unawaited(_prepareNextBatch(category, edition));
+    });
+  }
+
+  Future<void> _prepareNextBatch(HomeCategory category, int edition) async {
     if (!mounted ||
         offlineMode.value ||
         _category != category ||
+        _discoveryEdition != edition ||
         hasStagedHomeStartupBatch(category)) {
       return;
     }
     final shown = HomeSeenLedger.open();
-    final current = _lastSuccessfulDiscovery ?? _startupPreview;
+    final current = _lastSuccessfulDiscovery?.category == category
+        ? _lastSuccessfulDiscovery
+        : _startupPreview;
     final excluded = {
       ...shown.songs,
       ...homeStartupTrackIds(_catalog.songs),
@@ -192,7 +206,12 @@ class _HomePageState extends State<HomePage> {
       );
       for (var page = 0; page < 6 && background.hasMore; page++) {
         await background.loadNext(initial: page == 0);
-        if (!mounted || offlineMode.value || _category != category) return;
+        if (!mounted ||
+            offlineMode.value ||
+            !identical(_backgroundCatalog, background) ||
+            _discoveryEdition != edition) {
+          return;
+        }
         if (background.retryRequired) break;
         if (background.length >= homeStartupBatchSize) {
           final liveExcluded = {
@@ -202,7 +221,9 @@ class _HomePageState extends State<HomePage> {
           if (await stageHomeStartupBatch(
             category,
             background.songs,
-            current: _lastSuccessfulDiscovery ?? current,
+            current: _lastSuccessfulDiscovery?.category == category
+                ? _lastSuccessfulDiscovery
+                : current,
             exclude: liveExcluded,
           )) {
             return;
@@ -228,6 +249,7 @@ class _HomePageState extends State<HomePage> {
       _discoveryEdition++;
       _discoveryFuture = _loadDiscovery();
     });
+    _scheduleNextBatch();
     final edition = _discoveryEdition;
     try {
       await _discoveryFuture;
@@ -249,6 +271,7 @@ class _HomePageState extends State<HomePage> {
       _discoveryEdition++;
       _discoveryFuture = _loadDiscovery();
     });
+    _scheduleNextBatch();
   }
 
   @override
@@ -282,10 +305,7 @@ class _HomePageState extends State<HomePage> {
         }),
       );
     }
-    final category = _category;
-    _nextBatchTimer = Timer(const Duration(seconds: 4), () {
-      unawaited(_prepareNextBatch(category));
-    });
+    _scheduleNextBatch();
   }
 
   BottomTabScrolls? _tabScrolls;

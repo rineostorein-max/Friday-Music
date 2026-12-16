@@ -14,10 +14,18 @@ final fridayUpdateManifest = Uri.parse('${_site}update.json');
 final fridayUpdateWebsite = Uri.parse(_site);
 const fridayDefaultReleaseNotes = 'Bug fixes and improvements.';
 // Set by Android release packaging from the same versionCode written to the APK.
-const _installedVersion = int.fromEnvironment('FRIDAY_ANDROID_VERSION_CODE');
+const fridayInstalledVersionCode = int.fromEnvironment(
+  'FRIDAY_ANDROID_VERSION_CODE',
+);
 
 class FridayWebsiteRelease {
-  const FridayWebsiteRelease(this.versionName, this.releaseNotes);
+  const FridayWebsiteRelease(
+    this.versionName,
+    this.releaseNotes, {
+    this.versionCode = 0,
+  });
+
+  final int versionCode;
 
   final String versionName;
   final String releaseNotes;
@@ -76,6 +84,7 @@ Future<FridayWebsiteRelease?> loadFridayWebsiteUpdate(
               !RegExp(r'[\u0D00-\u0D7F]').hasMatch(notes)
           ? notes.trim()
           : fridayDefaultReleaseNotes,
+      versionCode: code,
     );
   } on Exception {
     return null;
@@ -92,7 +101,7 @@ Future<void> checkFridayWebsiteUpdate(
   try {
     release = await loadFridayWebsiteUpdate(
       client,
-      _installedVersion,
+      fridayInstalledVersionCode,
     ).timeout(const Duration(seconds: 10));
   } on Exception {
     return;

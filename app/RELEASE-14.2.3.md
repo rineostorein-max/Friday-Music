@@ -1,63 +1,53 @@
 # Friday Music 14.2.3 release
 
-Package: `com.lokify.music.fridayx`. Version code: `1423`.
-Home shows cached songs first and prepares the next batch in the background.
-The existing app-open update pop-up and bell are separate from OneSignal push.
+Android package: `com.lokify.music.fridayx`. Version code: `1423`.
 
-## Configure Android push (once)
+## Update notifications
 
-1. In Firebase, register the Android package above and download its Android
-   client configuration (`google-services.json`).
-2. Configure Android / Google FCM in OneSignal using the **same Firebase
-   project**. The Firebase FCM service-account credential goes in OneSignal,
-   never in GitHub or chat.
-3. In GitHub, open **Settings → Secrets and variables → Actions**. Under
-   **Variables**, set `FRIDAY_ONESIGNAL_APP_ID` to the App ID found under
-   OneSignal **Settings → Keys & IDs**. Under **Secrets**, set
-   `FRIDAY_GOOGLE_SERVICES_JSON` to the contents of the Android client config
-   (not the Firebase service-account JSON).
-4. The workflow passes the ID to Dart with `--dart-define`. The service reads
-   it in `lib/services/friday_push_notifications.dart`; no source edit needed.
-   Keep the app's Android notification permission enabled. To verify delivery,
-   install the test APK, open it once, grant notification permission, check
-   for a subscribed Android device in OneSignal, then send a push only to that
-   test device while the app is in the background. An Android force-stop is
-   not the same as closing the app. Older APKs without the SDK cannot receive
-   this push. Publishing an APK does not itself send a OneSignal message.
+No notification account or remote credentials are required. After the app is
+opened and Android notification permission is granted, WorkManager checks the
+same public website manifest as the in-app dialog. Its six-hour interval is
+inexact: Android may delay checks when offline, during battery restrictions, or
+after force-stop. Only a new version gets a notification. Tapping the alert
+opens the website; downloads remain click-only. The startup dialog and header
+bell do not depend on Android notification permission.
 
 ## Build on GitHub
 
-Use **Actions → Build Friday Music APK → Run workflow** on `main`. Leave
-`publish_release` off for a test build; find the APK under the run's
-**Artifacts**.
+A push to `main` that changes the app or workflow runs Flutter tests and builds
+a release-mode APK. If no signer is configured, that run uses a throwaway CI
+key to test compilation and does not publish an installer.
+
+To publish, go to **Actions → Build Friday Music APK → Run workflow** on
+`main` and enable `publish_release`.
 
 - **Existing 14.2.2 signer:** set the Actions secrets
   `FRIDAY_KEYSTORE_BASE64` (base64-encoded original keystore) and
   `FRIDAY_KEYSTORE_PASSWORD`. Set Actions variable `FRIDAY_KEY_ALIAS` if the
   alias differs from `friday-music`, and secret `FRIDAY_KEY_PASSWORD` if the
   key and store passwords differ. Keep the original keystore backed up.
-- **No existing signer:** to generate one key and reuse it, add a short-lived
-  fine-grained GitHub token limited to this repository with **Secrets:
-  Read and write** as Actions secret `FRIDAY_SIGNING_BOOTSTRAP_TOKEN`.
-  Run once with `create_key_if_missing` on and `publish_release` off.
-  The job saves the new signer and password as repository secrets before
-  building. Once they exist, delete the bootstrap secret and revoke the token.
-  Never recreate the key per build or paste secrets into chat.
-- For a release, enable `publish_release`. The workflow verifies the APK
-  version, package, signature and certificate against 14.2.2 and refuses to
-  overwrite an existing release. A different signer can only be released by
-  also enabling `allow_new_signer_release`. It **cannot** replace 14.2.2,
-  and uninstalling the old app may lose local data.
+- **New permanent signer:** put a short-lived fine-grained GitHub token scoped
+  only to this repository with **Secrets: Read and write** in Actions secret
+  `FRIDAY_SIGNING_BOOTSTRAP_TOKEN`. Run once with `create_key_if_missing` on
+  and `publish_release` off. The workflow generates one key and stores it
+  for later runs. When the two signing secrets have been created, remove
+  the bootstrap secret and revoke the token. Do not recreate the keystore
+  for each release or paste secrets into chat.
+- Publishing a differently signed build requires the explicit
+  `allow_new_signer_release` input. Such a build cannot update 14.2.2 in
+  place, and uninstalling 14.2.2 may lose playlists, downloads and settings.
 
 ## Website rollout
 
-Verify the signed APK is downloadable from the release, not the generated
-source ZIP. Test the in-place update on a device with 14.2.2. Only advertise
-it as an in-app update to 14.2.2 users when the signer matches. If the signer
-changed, coordinate a fresh-install migration and label the website download
-accordingly rather than offering a broken in-place update. Keep the website's
-download click-only and the existing app-open popup independent of OneSignal.
+Check APK version, package, signer and official release asset before touching
+the website. With a matching signer, update `FridayMusicApp/update.json` to
+`1423` and the verified APK URL, and verify the live Download APK button.
+With a different signer, do not use the existing manifest to prompt 14.2.2
+users to install an incompatible update. Label any fresh-install download,
+and keep the existing update path intact until a migration is agreed.
 
-References: [OneSignal Flutter setup](https://documentation.onesignal.com/docs/en/flutter-sdk-setup),
-[Android FCM credentials](https://documentation.onesignal.com/docs/en/android-firebase-credentials),
-[GitHub Actions secrets](https://docs.github.com/en/actions/security-for-github-actions/security-guides/using-secrets-in-github-actions).
+On an Android device, open the app, grant its notification permission, and
+test against a staged higher-version manifest. Verify background notification,
+tap-through, popup, bell, and lack of duplicate alerts. Use a staging setup:
+never advertise a fake higher version to production users. Verify Home with an
+empty cache, a staged 50-track batch, no network, and during scrolling.

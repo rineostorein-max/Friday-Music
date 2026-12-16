@@ -4,12 +4,6 @@ import java.io.FileInputStream
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services") apply false
-}
-
-// Flutter releases without Firebase configuration remain usable.
-if (providers.gradleProperty("fridayEnablePush").orNull == "true") {
-    pluginManager.apply("com.google.gms.google-services")
 }
 
 val localProperties = Properties()
@@ -34,6 +28,7 @@ android {
     ndkVersion = "28.2.13676358"
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -111,6 +106,10 @@ android {
             versionNameSuffix = " DEBUG"
         }
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {
