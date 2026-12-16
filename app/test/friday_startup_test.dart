@@ -57,4 +57,142 @@ void main() {
     expect(find.text('Ready'), findsOneWidget);
     expect(logo, findsNothing);
   });
+
+  testWidgets(
+    'real Home stays mounted, untappable, and reveals as soon as ready',
+    (tester) async {
+      final ready = Completer<void>();
+      var preparations = 0;
+      var homeCreations = 0;
+      var taps = 0;
+      const logo = ValueKey('friday-startup-logo');
+      const button = ValueKey('real-home-button');
+      await tester.pumpWidget(
+        FridayStartupGate(
+          initialize: () async {},
+          waitForHome: true,
+          app: _PreparingHome(
+            onCreate: () => homeCreations++,
+            onTap: () => taps++,
+            prepare: (_) {
+              preparations++;
+              return ready.future;
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(homeCreations, 1);
+      expect(preparations, 1);
+      expect(find.byKey(logo), findsOneWidget);
+      expect(find.byKey(button).hitTestable(), findsNothing);
+      ready.complete();
+      await tester.pump();
+      await tester.pump();
+
+      expect(find.byKey(logo), findsNothing);
+      expect(homeCreations, 1);
+      expect(preparations, 1);
+      await tester.tap(find.byKey(button));
+      expect(taps, 1);
+    },
+  );
+
+  testWidgets('timeout applies only to optional preparation', (tester) async {
+    final mandatory = Completer<void>();
+    final ready = Completer<void>();
+    bool Function()? stillWaiting;
+    const logo = ValueKey('friday-startup-logo');
+    var homeCreations = 0;
+    await tester.pumpWidget(
+      FridayStartupGate(
+        initialize: () => mandatory.future,
+        app: _PreparingHome(
+          onCreate: () => homeCreations++,
+          onTap: () {},
+          prepare: (active) {
+            stillWaiting = active;
+            return ready.future;
+          },
+        ),
+        waitForHome: true,
+        warmupLimit: const Duration(milliseconds: 900),
+      ),
+    );
+
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.byKey(logo), findsOneWidget);
+    expect(homeCreations, 0);
+    mandatory.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(stillWaiting!(), isTrue);
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(find.byKey(logo), findsNothing);
+    expect(stillWaiting!(), isFalse);
+    expect(homeCreations, 1);
+    ready.complete();
+    await tester.pump();
+    expect(homeCreations, 1);
+  });
+
+  testWidgets('a warmup exception reveals Home rather than breaking launch', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      FridayStartupGate(
+        initialize: () async {},
+        waitForHome: true,
+        app: _PreparingHome(
+          onCreate: () {},
+          onTap: () {},
+          prepare: (_) async => throw StateError('Network unavailable'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('friday-startup-logo')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('real-home-button')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+}
+
+class _PreparingHome extends StatefulWidget {
+  const _PreparingHome({
+    required this.onCreate,
+    required this.onTap,
+    required this.prepare,
+  });
+
+  final VoidCallback onCreate;
+  final VoidCallback onTap;
+  final FridayHomePreparation prepare;
+
+  @override
+  State<_PreparingHome> createState() => _PreparingHomeState();
+}
+
+class _PreparingHomeState extends State<_PreparingHome> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onCreate();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    FridayStartupWarmupScope.maybeOf(context)?.prepare(widget.prepare);
+  }
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    key: const ValueKey('real-home-button'),
+    behavior: HitTestBehavior.opaque,
+    onTap: widget.onTap,
+    child: const SizedBox.expand(),
+  );
 }

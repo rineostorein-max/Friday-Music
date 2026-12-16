@@ -289,7 +289,13 @@ void main() async {
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
   if (isAndroidPlatform) {
-    runApp(const FridayStartupGate(initialize: initialisation, app: Musify()));
+    runApp(
+      const FridayStartupGate(
+        initialize: initialisation,
+        waitForHome: true,
+        app: Musify(),
+      ),
+    );
   } else {
     await initialisation();
     runApp(const Musify());

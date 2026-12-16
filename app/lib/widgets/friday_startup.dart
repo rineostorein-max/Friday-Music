@@ -1,25 +1,55 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/constants/app_brand.dart';
 
-/// Displays the real brand on a black first Flutter frame while Android
-/// services open. Never adds a fixed delay to app initialization.
+/// Keeps the original logo visible during mandatory initialization and an
+/// optional, short wait for the actual Home widget to prepare its first shelf.
 class FridayStartupGate extends StatefulWidget {
   const FridayStartupGate({
     required this.initialize,
     required this.app,
+    this.waitForHome = false,
+    this.warmupLimit = const Duration(milliseconds: 900),
     super.key,
   });
 
   final Future<void> Function() initialize;
   final Widget app;
+  final bool waitForHome;
+  final Duration warmupLimit;
 
   @override
   State<FridayStartupGate> createState() => _FridayStartupGateState();
 }
 
+typedef FridayHomePreparation = Future<void> Function(
+  bool Function() stillWaiting,
+);
+
+/// Lets the real Home screen report readiness without opening a second catalog.
+class FridayStartupWarmupScope extends InheritedWidget {
+  const FridayStartupWarmupScope({
+    required this.prepare,
+    required super.child,
+    super.key,
+  });
+
+  final void Function(FridayHomePreparation) prepare;
+
+  static FridayStartupWarmupScope? maybeOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<FridayStartupWarmupScope>();
+
+  @override
+  bool updateShouldNotify(FridayStartupWarmupScope oldWidget) => false;
+}
+
 class _FridayStartupGateState extends State<FridayStartupGate> {
-  bool _ready = false;
+  bool _initialized = false;
+  bool _waitingForHome = false;
+  bool _homeClaimed = false;
+  Timer? _warmupTimer;
 
   @override
   void initState() {
@@ -27,13 +57,64 @@ class _FridayStartupGateState extends State<FridayStartupGate> {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       await widget.initialize();
-      if (mounted) setState(() => _ready = true);
+      if (!mounted) return;
+      setState(() {
+        _initialized = true;
+        _waitingForHome = widget.waitForHome;
+      });
+      if (_waitingForHome) {
+        _warmupTimer = Timer(widget.warmupLimit, _reveal);
+      }
     });
   }
 
+  void _prepare(FridayHomePreparation preparation) {
+    if (!_waitingForHome || _homeClaimed) return;
+    _homeClaimed = true;
+    unawaited(
+      Future<void>.microtask(() async {
+        try {
+          if (mounted && _waitingForHome) {
+            await preparation(() => mounted && _waitingForHome);
+          }
+        } catch (_) {
+          // The optional warmup must not prevent normal startup.
+        } finally {
+          _reveal();
+        }
+      }),
+    );
+  }
+
+  void _reveal() {
+    if (!mounted || !_waitingForHome) return;
+    _warmupTimer?.cancel();
+    _warmupTimer = null;
+    setState(() => _waitingForHome = false);
+  }
+
   @override
-  Widget build(BuildContext context) =>
-      _ready ? widget.app : const FridayStartupScreen();
+  void dispose() {
+    _warmupTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    alignment: Alignment.topLeft,
+    fit: StackFit.expand,
+    children: [
+      if (_initialized)
+        FridayStartupWarmupScope(
+          prepare: _prepare,
+          child: ExcludeSemantics(
+            excluding: _waitingForHome,
+            child: IgnorePointer(ignoring: _waitingForHome, child: widget.app),
+          ),
+        ),
+      if (!_initialized || _waitingForHome) const FridayStartupScreen(),
+    ],
+  );
 }
 
 class FridayStartupScreen extends StatelessWidget {

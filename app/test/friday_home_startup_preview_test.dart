@@ -156,4 +156,36 @@ void main() {
       'trackid0001',
     );
   });
+
+  test(
+    'startup only primes the first likely online track and skips offline',
+    () async {
+      final feed = EchoDiscoveryFeed(
+        const [],
+        [
+          {'ytid': 'local:001', 'title': 'Local'},
+          {'ytid': 'livetrack01', 'title': 'Live', 'isLive': true},
+          {'ytid': 'opening0001', 'title': 'Opening track'},
+          {'ytid': 'opening0002', 'title': 'Another track'},
+        ],
+        category: HomeCategory.malayalam,
+        taste: const HomeTaste(),
+      );
+      final requests = <String>[];
+      Future<void> resolve(String id) async => requests.add(id);
+
+      await primeHomeStartupTrack(
+        feed,
+        isOffline: () => true,
+        resolve: resolve,
+      );
+      expect(requests, isEmpty);
+      await primeHomeStartupTrack(
+        feed,
+        isOffline: () => false,
+        resolve: resolve,
+      );
+      expect(requests, ['opening0001']);
+    },
+  );
 }

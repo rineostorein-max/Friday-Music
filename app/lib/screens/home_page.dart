@@ -28,6 +28,7 @@ import 'package:musify/constants/app_brand.dart';
 import 'package:musify/constants/app_constants.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
+import 'package:musify/services/common_services.dart' show fetchSongStreamUrl;
 import 'package:musify/services/echo_discovery.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
@@ -41,6 +42,7 @@ import 'package:musify/widgets/announcement_box.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
 import 'package:musify/widgets/developer_profile.dart';
 import 'package:musify/widgets/echo_discovery.dart';
+import 'package:musify/widgets/friday_startup.dart';
 import 'package:musify/widgets/home_playback_tint.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
@@ -308,11 +310,31 @@ class _HomePageState extends State<HomePage> {
     _scheduleNextBatch();
   }
 
+  Future<void> _warmStartupPlayback(bool Function() stillWaiting) async {
+    if (offlineMode.value) return;
+    final edition = _discoveryEdition;
+    // Reuse the visible preview or the Home request already in progress.
+    // Never request a second catalog page here.
+    final feed =
+        _lastSuccessfulDiscovery ?? _startupPreview ?? await _discoveryFuture;
+    if (!mounted || !stillWaiting() || _discoveryEdition != edition) return;
+    await primeHomeStartupTrack(
+      feed,
+      isOffline: () => offlineMode.value,
+      resolve: (id) async {
+        // Resolve/cache only stream metadata. Never call AudioPlayer or start
+        // an audio download, playback notification or listening record.
+        await fetchSongStreamUrl(id, false);
+      },
+    );
+  }
+
   BottomTabScrolls? _tabScrolls;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    FridayStartupWarmupScope.maybeOf(context)?.prepare(_warmStartupPlayback);
     final scope = BottomTabScope.maybeOf(context);
     final scrolls = scope?.scrolls;
     if (!identical(_tabScrolls, scrolls)) {

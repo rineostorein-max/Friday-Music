@@ -15,6 +15,29 @@ const homeStartupBatchSize = 50;
 const _maxSongs = homeStartupBatchSize;
 final _openedCategories = <HomeCategory>{};
 
+/// Warm one likely visible track using the same selection order as Home's
+/// first shelf. The injected locator shares its in-flight/cache entry with a
+/// subsequent tap. Only metadata stays in memory.
+Future<void> primeHomeStartupTrack(
+  EchoDiscoveryFeed feed, {
+  required bool Function() isOffline,
+  required Future<void> Function(String trackId) resolve,
+}) async {
+  if (isOffline()) return;
+  final youtubeId = RegExp(r'^[A-Za-z0-9_-]{11}$');
+  final candidates = feed.songs.where((song) {
+    final id = song['ytid'];
+    return id is String && youtubeId.hasMatch(id) && song['isLive'] != true;
+  });
+  final first = rankFreshHomeSongs(
+    candidates,
+    feed.taste,
+    limit: 1,
+    useTaste: feed.category != HomeCategory.trending,
+  ).firstOrNull;
+  if (first != null) await resolve(first['ytid'] as String);
+}
+
 String _slotsKey(HomeCategory category) =>
     'friday_home_slots_v2_${category.name}';
 
