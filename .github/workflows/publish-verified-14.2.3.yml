@@ -1,0 +1,54 @@
+name: Publish verified Friday Music 14.2.3 APK
+
+on:
+  push:
+    branches: [publish-14.2.3-verified-apk]
+    paths: ['.github/workflows/publish-verified-14.2.3.yml']
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency: publish-verified-14.2.3
+
+jobs:
+  publish:
+    if: github.repository == 'rineostorein-max/Friday-Music'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: b66223e3e952b2b9218950cbea91fb2a10a99807
+      RUN_ID: '49839383938'
+      ARTIFACT_ID: '17021561569'
+      ARCHIVE_SHA256: ef2f784e66db3e95aaeba2349f5f33b6c84ad339c39979d12e1a4e8f3aa3bd2d
+    steps:
+      - name: Verify and publish the built APK without changing v14.2.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          tag=v14.2.3
+          if gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to replace it.'
+            exit 1
+          fi
+          gh api "repos/$repo/actions/runs/$RUN_ID" |
+            jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .conclusion == "success"' >/dev/null
+          work=$(mktemp -d)
+          cd "$work"
+          gh api "repos/$repo/actions/artifacts/$ARTIFACT_ID/zip" > artifact.zip
+          printf '%s  artifact.zip\n' "$ARCHIVE_SHA256" | sha256sum -c -
+          unzip -p artifact.zip Friday-Music.apk > Friday-Music.apk
+          unzip -tq Friday-Music.apk
+          apk_digest=$(sha256sum Friday-Music.apk | cut -d' ' -f1)
+          cat > release-notes.md <<'EOF'
+          Friday Music 14.2.3 speeds up Home with locally cached songs and prepares the next batch in the background. Android checks for future updates without OneSignal or Firebase.
+
+          **Fresh installation only:** This APK uses a different Android signing key and cannot update an existing 14.2.2 installation in place. If you need to keep your existing app data, do not uninstall 14.2.2 to install this release. Version 14.2.2 and its update feed remain unchanged.
+          EOF
+          printf '\nAPK SHA-256: `%s`\n' "$apk_digest" >> release-notes.md
+          gh release create "$tag" Friday-Music.apk --repo "$repo" --target "$SOURCE_SHA" \
+            --title 'Friday Music 14.2.3' --notes-file release-notes.md --latest=false
+          gh release view "$tag" --repo "$repo" --json assets |
+            jq -e '.assets[] | select(.name == "Friday-Music.apk" and .size > 1000000) | .url'
