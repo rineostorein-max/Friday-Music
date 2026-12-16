@@ -49,6 +49,15 @@ import 'package:rxdart/rxdart.dart';
 Duration originalLyricsPosition(Duration position, {Duration? clipStart}) =>
     position + (clipStart ?? Duration.zero);
 
+typedef _ActiveTrackStream = ({
+  Map song,
+  AudioSource source,
+  String? mediaId,
+  Uri url,
+  int transition,
+  bool canRetry,
+});
+
 typedef NextSongLoader = Future<Map<String, dynamic>?> Function(
   String ytid, {
   Map? seedSong,
@@ -73,23 +82,25 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
            useDesktopPlaybackIntents ?? isDesktopPlatform {
     final androidEqualizer = isAndroidPlatform ? AndroidEqualizer() : null;
     _androidEqualizer = androidEqualizer;
-    audioPlayer = player ?? AudioPlayer(
-      handleInterruptions: isMobilePlatform,
-      handleAudioSessionActivation: isMobilePlatform,
-      // Pass authorised source headers straight to Android's media engine.
-      // A loopback web server is unnecessary when the engine supports headers.
-      useProxyForRequestHeaders: !isAndroidPlatform,
-      audioPipeline: androidEqualizer == null
-          ? null
-          : AudioPipeline(androidAudioEffects: [androidEqualizer]),
-      audioLoadConfiguration: const AudioLoadConfiguration(
-        androidLoadControl: AndroidLoadControl(
-          maxBufferDuration: Duration(seconds: 60),
-          bufferForPlaybackDuration: Duration(milliseconds: 500),
-          bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
-        ),
-      ),
-    );
+    audioPlayer =
+        player ??
+        AudioPlayer(
+          handleInterruptions: isMobilePlatform,
+          handleAudioSessionActivation: isMobilePlatform,
+          // Pass authorised source headers straight to Android's media engine.
+          // A loopback web server is unnecessary when the engine supports headers.
+          useProxyForRequestHeaders: !isAndroidPlatform,
+          audioPipeline: androidEqualizer == null
+              ? null
+              : AudioPipeline(androidAudioEffects: [androidEqualizer]),
+          audioLoadConfiguration: const AudioLoadConfiguration(
+            androidLoadControl: AndroidLoadControl(
+              maxBufferDuration: Duration(seconds: 60),
+              bufferForPlaybackDuration: Duration(milliseconds: 500),
+              bufferForPlaybackAfterRebufferDuration: Duration(seconds: 3),
+            ),
+          ),
+        );
 
     _androidAutoBrowser = AndroidAutoBrowser(this);
     _setupEventSubscriptions();
@@ -144,6 +155,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   bool _completionEventPending = false;
   bool _completionHandlerLoadStarted = false;
   String? _lastError;
+  _ActiveTrackStream? _activeTrackStream;
+  int? _recoveringStreamTransition;
   void Function()? onLocalFileUnavailable;
   int _consecutiveErrors = 0;
 
@@ -291,6 +304,13 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           },
         );
 
+    // just_audio 0.10 reports errors during playback on errorStream, not
+    // via playbackEventStream.onError. Source-load errors are handled separately.
+    audioPlayer.errorStream.listen((error) {
+      final track = _activeTrackStream;
+      if (track != null) _scheduleTrackStreamRecovery(track, error);
+    });
+
     audioPlayer.processingStateStream.distinct().listen(
       (state) {
         _handleProcessingStateChange(state);
@@ -334,16 +354,6 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           state,
           currentSong: currentSong,
         );
-        if (state.processingState == ProcessingState.idle &&
-            !state.playing &&
-            _lastError != null &&
-            _currentLoadingIndex == -1 &&
-            _playerSourceMatchesCurrentSong()) {
-          final transition = _songTransitionCounter;
-          Future.microtask(() {
-            if (transition == _songTransitionCounter) _handlePlaybackError();
-          });
-        }
         _debouncedStateUpdate();
       },
       onError: (error, stackTrace) {
@@ -1737,10 +1747,12 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       _queuePlayWhenReady = true;
       return;
     }
+    _queuePlayWhenReady = true;
     try {
       // A failed tap can leave the old native source loaded, even though the
       // selected queue entry is different. Never resume the wrong song.
-      if (_hasCurrentQueueIndex && !_playerSourceMatchesCurrentSong()) {
+      if (_hasCurrentQueueIndex &&
+          (_lastError != null || !_playerSourceMatchesCurrentSong())) {
         await _playFromQueue(_currentQueueIndex, userSelected: true);
         return;
       }
@@ -1758,16 +1770,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       // Do NOT await play(): its future only completes when playback pauses/
       // stops/finishes (just_audio semantics), which would defer the resume
       // below until the song ended - losing the whole session.
-      unawaited(
-        audioPlayer.play().catchError((Object e, StackTrace stackTrace) {
-          logger.log(
-            'Error starting playback',
-            error: e,
-            stackTrace: stackTrace,
-          );
-          _lastError = e.toString();
-        }),
-      );
+      _startNativePlayback(_activeTrackStream);
       if (audioPlayer.processingState == ProcessingState.ready) {
         listeningStatsService.resumeListeningSession(currentSong: currentSong);
       }
@@ -1781,10 +1784,11 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   Future<void> pause() async {
     // A pause for the outgoing Android source only pauses that source. A
     // pause aimed at the new, ready source can still cancel its start.
-    if (_currentLoadingIndex >= 0 &&
-        (_useDesktopPlaybackIntents ||
-            (_playerSourceMatchesCurrentSong() &&
-                audioPlayer.processingState == ProcessingState.ready))) {
+    if (_currentLoadingIndex < 0 ||
+        _recoveringStreamTransition == _currentLoadingTransitionId ||
+        _useDesktopPlaybackIntents ||
+        (_playerSourceMatchesCurrentSong() &&
+            audioPlayer.processingState == ProcessingState.ready)) {
       _queuePlayWhenReady = false;
     }
     try {
@@ -1809,6 +1813,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   @override
   Future<void> stop() async {
     _songTransitionCounter++;
+    _activeTrackStream = null;
+    _queuePlayWhenReady = false;
     _debounceTimer?.cancel();
     _completionEventPending = false;
     _currentLoadingIndex = -1;
@@ -2199,6 +2205,93 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     return null;
   }
 
+  void _startNativePlayback(_ActiveTrackStream? track) {
+    final transition = _songTransitionCounter;
+    // Do not await play(): just_audio completes it when this playback ends.
+    unawaited(
+      audioPlayer.play().catchError((Object error, StackTrace stackTrace) {
+        if (transition != _songTransitionCounter) return;
+        _logStreamError('Error starting playback', error, stackTrace);
+        if (track != null) {
+          _scheduleTrackStreamRecovery(track, error);
+        } else {
+          _lastError = error.toString();
+        }
+      }),
+    );
+  }
+
+  void _scheduleTrackStreamRecovery(_ActiveTrackStream track, Object error) {
+    if (error is PlayerInterruptedException ||
+        !_queuePlayWhenReady ||
+        !identical(_activeTrackStream, track) ||
+        track.transition != _songTransitionCounter ||
+        !identical(audioPlayer.audioSource, track.source)) {
+      return;
+    }
+    final position = audioPlayer.position;
+    // Both play() and the native error stream may report the same failure.
+    _activeTrackStream = null;
+    unawaited(Future<void>(() => _recoverTrackStream(track, position, error)));
+  }
+
+  Future<void> _recoverTrackStream(
+    _ActiveTrackStream track,
+    Duration position,
+    Object error,
+  ) async {
+    // Run after the original source-load transition has finished. A tap,
+    // pause or Stop in the meantime wins over this automatic retry.
+    if (track.transition != _songTransitionCounter ||
+        !identical(audioPlayer.audioSource, track.source)) {
+      return;
+    }
+    _lastError = error.toString();
+    if (!_queuePlayWhenReady) return;
+
+    final recovery = ++_songTransitionCounter;
+    _currentLoadingTransitionId = recovery;
+    _currentLoadingIndex = _hasCurrentQueueIndex ? _currentQueueIndex : 0;
+    _recoveringStreamTransition = recovery;
+    _completionEventPending = false;
+    _completionHandlerLoadStarted = false;
+    try {
+      if (track.canRetry && !offlineMode.value) {
+        _emitOptimisticLoadingState();
+        await audioPlayer.pause();
+        if (_isStaleTransition(recovery) || !_queuePlayWhenReady) return;
+        final recovered = await _retryPlayWithFreshUrl(
+          track.song,
+          mediaId: track.mediaId,
+          transitionId: recovery,
+          failedUrl: track.url,
+          initialPosition: track.song['isLive'] == true ? null : position,
+        );
+        if (_isStaleTransition(recovery)) return;
+        if (recovered) {
+          _lastError = null;
+          return;
+        }
+      }
+      // Reset the failed native source; another selection can use the player
+      // normally and Play can retry the selected track on demand.
+      await audioPlayer.stop();
+    } catch (error, stackTrace) {
+      if (_isStaleTransition(recovery)) return;
+      _lastError = error.toString();
+      _logStreamError('Error recovering the current track', error, stackTrace);
+    } finally {
+      if (_recoveringStreamTransition == recovery) {
+        _recoveringStreamTransition = null;
+      }
+      if (!_isStaleTransition(recovery)) {
+        _currentLoadingIndex = -1;
+        _currentLoadingTransitionId = -1;
+        _updatePlaybackState(force: true);
+      }
+    }
+  }
+
   Future<bool> _setAudioSourceAndPlay(
     Map song,
     AudioSource audioSource,
@@ -2208,6 +2301,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     bool allowOnlineRetry = true,
     int? transitionId,
     bool playWhenReady = true,
+    Duration? initialPosition,
   }) async {
     try {
       // Final staleness check before we touch the audio player.
@@ -2221,8 +2315,9 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       // source, not whatever session we're about to finish.
       final wasPlayingBeforeSwap = audioPlayer.playing;
 
+      _activeTrackStream = null;
       final loadedDuration = await audioPlayer
-          .setAudioSource(audioSource)
+          .setAudioSource(audioSource, initialPosition: initialPosition)
           .timeout(_songTransitionTimeout);
 
       // Just Audio interrupts a pending source load when a new one starts.
@@ -2254,24 +2349,22 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
               audioPlayer.playing &&
               audioPlayer.processingState == ProcessingState.ready,
         );
+      final streamUri = isOffline ? null : Uri.tryParse(songUrl);
+      final track = streamUri == null
+          ? null
+          : (
+              song: song,
+              source: audioSource,
+              mediaId: mediaId,
+              url: streamUri,
+              transition: _songTransitionCounter,
+              canRetry: allowOnlineRetry,
+            );
+      _activeTrackStream = track;
       final startPlayback = transitionId == null
           ? playWhenReady
           : _queuePlayWhenReady;
-      if (startPlayback)
-        unawaited(
-          audioPlayer.play().catchError((Object e, StackTrace stackTrace) {
-            if (transitionId != null &&
-                _songTransitionCounter != transitionId) {
-              return;
-            }
-            logger.log(
-              'Error starting playback',
-              error: e,
-              stackTrace: stackTrace,
-            );
-            _lastError = e.toString();
-          }),
-        );
+      if (startPlayback) _startNativePlayback(track);
       _history.noteLoaded(song);
       unawaited(updateRecentlyPlayed(song['ytid'], songFallback: song));
 
@@ -2341,6 +2434,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     int? transitionId,
     bool playWhenReady = true,
     Uri? failedUrl,
+    Duration? initialPosition,
   }) async {
     final songId = song['ytid']?.toString();
     if (songId == null || songId.isEmpty) return false;
@@ -2380,6 +2474,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       allowOnlineRetry: false,
       transitionId: transitionId,
       playWhenReady: playWhenReady,
+      initialPosition: initialPosition,
     );
   }
 
@@ -2507,6 +2602,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         return false;
       }
 
+      // Radio has its own URL and must not use song stream recovery.
+      _activeTrackStream = null;
       // Play the radio stream
       await audioPlayer
           .setAudioSource(audioSource)
