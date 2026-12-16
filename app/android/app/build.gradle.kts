@@ -4,6 +4,12 @@ import java.io.FileInputStream
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
+    id("com.google.gms.google-services") apply false
+}
+
+// Flutter releases without Firebase configuration remain usable.
+if (providers.gradleProperty("fridayEnablePush").orNull == "true") {
+    pluginManager.apply("com.google.gms.google-services")
 }
 
 val localProperties = Properties()

@@ -37,6 +37,7 @@ import 'package:musify/services/auto_offline_monitor.dart';
 import 'package:musify/services/data_manager.dart';
 import 'package:musify/services/desktop_media_artwork.dart';
 import 'package:musify/services/io_service.dart';
+import 'package:musify/services/friday_push_notifications.dart';
 import 'package:musify/services/friday_website_updates.dart';
 import 'package:musify/services/linux_media_controls.dart';
 import 'package:musify/services/listening_stats_service.dart';
@@ -162,6 +163,7 @@ class _MusifyState extends State<Musify> with WidgetsBindingObserver {
       SchedulerBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _checkWebsiteUpdate();
+        unawaited(initializeFridayPush());
       });
     } else if (!isAndroidPlatform &&
         !isFdroidBuild &&
