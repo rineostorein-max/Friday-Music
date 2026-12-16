@@ -73,7 +73,7 @@ void main() {
       await Hive.close();
       await Hive.openBox('cache');
       final startup = readHomeStartupPreview(category, taste)!;
-      expect(startup.songs.length, 36);
+      expect(startup.songs.length, 50);
       expect(startup.songs.first, {
         'ytid': 'trackid0000',
         'title': 'Song 0',
@@ -91,4 +91,69 @@ void main() {
       );
     },
   );
+
+  test('only a full unique standby batch is promoted on startup', () async {
+    const testCategory = HomeCategory.trending;
+    Map<String, Object> track(int i) => {
+      'ytid': 'trackid${i.toString().padLeft(4, '0')}',
+      'title': 'Song $i',
+      'artist': 'Artist Name',
+      'duration': 201,
+      'streamUrl': 'https://example.com/not-cached',
+    };
+    final old = EchoDiscoveryFeed(const [], [track(0)], category: testCategory);
+    await saveHomeStartupPreview(old);
+    final insufficient = List.generate(49, (i) => track(i + 1));
+    expect(
+      await stageHomeStartupBatch(
+        testCategory,
+        [track(0), ...insufficient, track(2)],
+        current: old,
+        exclude: const {},
+      ),
+      isFalse,
+    );
+    expect(
+      readHomeStartupPreview(testCategory, taste)!.songs.single['ytid'],
+      'trackid0000',
+    );
+    expect(
+      await stageHomeStartupBatch(
+        testCategory,
+        [track(0), ...insufficient, track(2), track(50)],
+        current: old,
+        exclude: const {},
+      ),
+      isTrue,
+    );
+    await Hive.close();
+    await Hive.openBox('cache');
+    final current = openHomeStartupSession(
+      testCategory,
+      taste,
+      onError: (error) => fail('$error'),
+    )!;
+    await Hive.box('cache').flush();
+    expect(current.songs, hasLength(50));
+    expect(homeStartupTrackIds(current.songs), hasLength(50));
+    expect(homeStartupTrackIds(current.songs), isNot(contains('trackid0000')));
+    expect(current.songs.first, isNot(contains('streamUrl')));
+    expect(
+      await stageHomeStartupBatch(
+        testCategory,
+        List.generate(50, (i) => track(i + 51)),
+        current: current,
+        exclude: const {},
+      ),
+      isTrue,
+    );
+    expect(
+      openHomeStartupSession(
+        testCategory,
+        taste,
+        onError: (error) => fail('$error'),
+      )!.songs.first['ytid'],
+      'trackid0001',
+    );
+  });
 }
