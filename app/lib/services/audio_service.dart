@@ -55,12 +55,25 @@ typedef NextSongLoader = Future<Map<String, dynamic>?> Function(
   Set<String> excludedYtIds,
 });
 
+typedef PlaybackUrlLoader = Future<String?> Function(
+  String songId,
+  bool isLive, {
+  Uri? failedUrl,
+});
+
 class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
-  MusifyAudioHandler({NextSongLoader recommendNext = getSimilarSong})
-    : _recommendNext = recommendNext {
+  MusifyAudioHandler({
+    NextSongLoader recommendNext = getSimilarSong,
+    PlaybackUrlLoader loadPlaybackUrl = fetchSongStreamUrl,
+    AudioPlayer? player,
+    bool? useDesktopPlaybackIntents,
+  }) : _recommendNext = recommendNext,
+       _loadPlaybackUrl = loadPlaybackUrl,
+       _useDesktopPlaybackIntents =
+           useDesktopPlaybackIntents ?? isDesktopPlatform {
     final androidEqualizer = isAndroidPlatform ? AndroidEqualizer() : null;
     _androidEqualizer = androidEqualizer;
-    audioPlayer = AudioPlayer(
+    audioPlayer = player ?? AudioPlayer(
       handleInterruptions: isMobilePlatform,
       handleAudioSessionActivation: isMobilePlatform,
       // Pass authorised source headers straight to Android's media engine.
@@ -102,6 +115,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   late final AudioPlayer audioPlayer;
   late final AndroidAutoBrowser _androidAutoBrowser;
   final NextSongLoader _recommendNext;
+  final PlaybackUrlLoader _loadPlaybackUrl;
+  final bool _useDesktopPlaybackIntents;
   final _pendingNextSongs = <int, Future<Map<String, dynamic>?>>{};
   AndroidEqualizerProfile? _equalizerProfile;
   Future<AndroidEqualizerProfile>? _equalizerProbe;
@@ -1764,7 +1779,14 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   @override
   Future<void> pause() async {
-    if (_currentLoadingIndex >= 0) _queuePlayWhenReady = false;
+    // A pause for the outgoing Android source only pauses that source. A
+    // pause aimed at the new, ready source can still cancel its start.
+    if (_currentLoadingIndex >= 0 &&
+        (_useDesktopPlaybackIntents ||
+            (_playerSourceMatchesCurrentSong() &&
+                audioPlayer.processingState == ProcessingState.ready))) {
+      _queuePlayWhenReady = false;
+    }
     try {
       listeningStatsService.recordListeningSessionProgress(
         wasPlaying: audioPlayer.playing,
@@ -2006,9 +2028,19 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         if (local) {
           _lastError = 'Local audio file is unavailable';
           onLocalFileUnavailable?.call();
-        } else {
-          _lastError = 'Failed to get song URL';
+          return false;
         }
+        if (!offlineMode.value) {
+          // A transient source miss used to end a direct tap immediately.
+          // Retry the same track only; do not resume or substitute a song.
+          return await _retryPlayWithFreshUrl(
+            songData,
+            mediaId: mediaId,
+            transitionId: requestId,
+            playWhenReady: playWhenReady,
+          );
+        }
+        _lastError = 'Failed to get song URL';
         return false;
       }
 
@@ -2111,7 +2143,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         'Offline file missing for ${songData['ytid']}, switching to online',
       );
 
-      final onlineUrl = await fetchSongStreamUrl(
+      final onlineUrl = await _loadPlaybackUrl(
         songData['ytid'],
         songData['isLive'] ?? false,
       );
@@ -2132,7 +2164,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       return _getOfflineSongUrl(song);
     }
 
-    return fetchSongStreamUrl(song['ytid'], song['isLive'] ?? false);
+    return _loadPlaybackUrl(song['ytid'], song['isLive'] ?? false);
   }
 
   Future<String?> _getOfflineSongUrl(Map song) async {
@@ -2314,7 +2346,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     if (songId == null || songId.isEmpty) return false;
 
     if (_isStaleTransition(transitionId)) return false;
-    final freshUrl = await fetchSongStreamUrl(
+    final freshUrl = await _loadPlaybackUrl(
       songId,
       song['isLive'] ?? false,
       failedUrl: failedUrl,
@@ -2325,6 +2357,12 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       return false;
     }
 
+    _emitOptimisticLoadingState(
+      song: song,
+      includeMediaItem: true,
+      mediaId: mediaId,
+      transitionId: transitionId,
+    );
     final freshSource = await buildAudioSource(
       song,
       freshUrl,
