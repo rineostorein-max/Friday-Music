@@ -24,6 +24,7 @@ class HomeSongCatalog extends ChangeNotifier {
     Future<DiscoverySongsPage> Function()? loadBrowse,
     bool Function()? isOffline,
     this.ledger,
+    this.songLimit,
   }) : _loadPage = loadPage ?? _fetchPage,
        _loadTrending = loadTrending ?? _fetchTrending,
        _loadBrowse = loadBrowse ?? (loadPage == null ? _fetchBrowse : null),
@@ -35,6 +36,8 @@ class HomeSongCatalog extends ChangeNotifier {
   var _primed = <(String, String?), Future<DiscoverySongsPage?>>{};
   final Future<DiscoverySongsPage> Function() _loadTrending;
   final HomeSeenLedger? ledger;
+  final int? songLimit;
+  bool get _atSongLimit => songLimit != null && _songs.length >= songLimit!;
   bool get noRepeat => ledger != null;
   final _albums = <String, MusicAlbum>{};
   final _artists = <String, (MusicArtist, Map)>{};
@@ -126,6 +129,7 @@ class HomeSongCatalog extends ChangeNotifier {
 
   bool get _hasQuery => _queryIndex < _queries.length;
   bool get hasMore =>
+      !_atSongLimit &&
       (_hasQuery || _deferredQueries.isNotEmpty || _failedQueries.isNotEmpty) &&
       !_isOffline();
 
@@ -184,12 +188,11 @@ class HomeSongCatalog extends ChangeNotifier {
   /// Seed rows already chosen for this session, even if the seen ledger
   /// contains them. Future pages still deduplicate against these rows.
   void seedStartup(EchoDiscoveryFeed feed) {
-    _songs.addAll(
-      feed.songs.where((song) {
-        final id = song['ytid'];
-        return id is String && id.isNotEmpty && _ids.add(id);
-      }),
-    );
+    for (final song in feed.songs) {
+      if (_atSongLimit) break;
+      final id = song['ytid'];
+      if (id is String && id.isNotEmpty && _ids.add(id)) _songs.add(song);
+    }
     for (final album in feed.releases) {
       _albums[album.id] = album;
     }
@@ -201,6 +204,7 @@ class HomeSongCatalog extends ChangeNotifier {
   int _append(Iterable<Map> songs) {
     final before = _songs.length;
     for (final song in songs) {
+      if (_atSongLimit) break;
       final id = song['ytid'];
       if (id is String &&
           id.isNotEmpty &&
@@ -311,7 +315,7 @@ class HomeSongCatalog extends ChangeNotifier {
       }
     }
     try {
-      for (var i = 0; i < budget && _hasQuery; i++) {
+      for (var i = 0; i < budget && _hasQuery && !_atSongLimit; i++) {
         final remaining = timeBudget - batchAge.elapsed;
         if (i != 0 && remaining <= const Duration(milliseconds: 350)) break;
         final timeout = noRepeat && remaining < const Duration(seconds: 8)
@@ -387,6 +391,7 @@ class HomeSongCatalog extends ChangeNotifier {
         }
         final beforePage = added;
         for (final video in page.tracks) {
+          if (_atSongLimit) break;
           final id = video.id.value;
           final album = page.albums[id];
           final creditedArtists = page.artists[id] ?? const <MusicArtist>[];

@@ -31,6 +31,7 @@ import 'package:musify/services/router_service.dart';
 import 'package:musify/utilities/platform_utils.dart';
 import 'package:musify/utilities/recap_share.dart';
 import 'package:musify/utilities/wrapped_utils.dart';
+import 'package:musify/widgets/friday_artwork_shimmer.dart';
 import 'package:musify/widgets/no_artwork_cube.dart';
 import 'package:musify/widgets/shapes/four_sided_cookie_shape.dart';
 import 'package:musify/widgets/shapes/seven_sided_cookie_shape.dart';
@@ -1229,7 +1230,7 @@ class _Artwork extends StatelessWidget {
             fit: BoxFit.cover,
           ),
         ),
-        placeholder: (_, _) => SizedBox.square(dimension: size),
+        placeholder: (_, _) => const FridayArtworkShimmer(),
         errorWidget: (_, _, _) => placeholder,
       );
     }

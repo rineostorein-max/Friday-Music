@@ -28,8 +28,8 @@ import 'package:musify/constants/app_brand.dart';
 import 'package:musify/constants/app_constants.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
-import 'package:musify/services/common_services.dart' show fetchSongStreamUrl;
 import 'package:musify/services/echo_discovery.dart';
+import 'package:musify/services/friday_local_taste.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/home_seen_ledger.dart';
@@ -101,7 +101,9 @@ class _HomePageState extends State<HomePage> {
       (item?.extras?['ytid']?.toString() ?? item?.id, item?.artUri);
 
   HomeCategory _preferredCategory() {
-    final language = getRecommendationSignals().languages.firstOrNull;
+    final language =
+        getFridayTasteLanguages().firstOrNull ??
+        getRecommendationSignals().languages.firstOrNull;
     return HomeCategory.values.firstWhere(
       (category) => category.isLanguage && category.languageCode == language,
       orElse: () => HomeCategory.malayalam,
@@ -111,12 +113,15 @@ class _HomePageState extends State<HomePage> {
   List<String> _preferredQueries(HomeCategory category) {
     final signals = getRecommendationSignals();
     final categoryQuery = category.label.replaceAll(' / ', ' ');
+    final moods = {...getFridayTasteMoods(), ...signals.moods};
     return <String>[
       if (category != HomeCategory.trending) ...[
+        for (final query in getFridayTasteQueries(category).take(2))
+          '$categoryQuery $query official songs',
         for (final artist in signals.artists.take(3))
           if (artist.trim().isNotEmpty) '$categoryQuery $artist official songs',
         if (category.isLanguage)
-          for (final mood in signals.moods.take(2))
+          for (final mood in moods.take(2))
             for (final value in HomeCategory.values)
               if (value.name == mood && !value.isLanguage)
                 '$categoryQuery ${value.label.replaceAll(' / ', ' ')} songs',
@@ -198,7 +203,10 @@ class _HomePageState extends State<HomePage> {
       ...homeStartupTrackIds(_catalog.songs),
       ...homeStartupTrackIds(current?.songs ?? const []),
     };
-    final background = HomeSongCatalog(ledger: HomeSeenLedger(songs: excluded));
+    final background = HomeSongCatalog(
+      ledger: HomeSeenLedger(songs: excluded),
+      songLimit: homeStartupBatchSize,
+    );
     _backgroundCatalog = background;
     try {
       background.reset(
@@ -288,8 +296,10 @@ class _HomePageState extends State<HomePage> {
           logger.log('Unable to swap Home batches', error: error),
     );
     _startupPreview = cached ?? readHomeStartupPreview(_category, taste);
-    _catalog = HomeSongCatalog(ledger: HomeSeenLedger.open())
-      ..addListener(_queueNextVisiblePage);
+    _catalog = HomeSongCatalog(
+      ledger: HomeSeenLedger.open(),
+      songLimit: homeStartupBatchSize,
+    )..addListener(_queueNextVisiblePage);
     if (cached == null) {
       _discoveryFuture = _loadDiscovery();
     } else {
@@ -310,23 +320,11 @@ class _HomePageState extends State<HomePage> {
     _scheduleNextBatch();
   }
 
-  Future<void> _warmStartupPlayback(bool Function() stillWaiting) async {
-    if (offlineMode.value) return;
-    final edition = _discoveryEdition;
-    // Reuse the visible preview or the Home request already in progress.
-    // Never request a second catalog page here.
-    final feed =
-        _lastSuccessfulDiscovery ?? _startupPreview ?? await _discoveryFuture;
-    if (!mounted || !stillWaiting() || _discoveryEdition != edition) return;
-    await primeHomeStartupTrack(
-      feed,
-      isOffline: () => offlineMode.value,
-      resolve: (id) async {
-        // Resolve/cache only stream metadata. Never call AudioPlayer or start
-        // an audio download, playback notification or listening record.
-        await fetchSongStreamUrl(id, false);
-      },
-    );
+  Future<void> _warmStartupMetadata(bool Function() stillWaiting) async {
+    if (!stillWaiting() || offlineMode.value) return;
+    // The gate owns the timeout. Reuse the real screen's first request (or
+    // its staged metadata) and never wait for artwork or an audio source.
+    await _discoveryFuture;
   }
 
   BottomTabScrolls? _tabScrolls;
@@ -334,7 +332,7 @@ class _HomePageState extends State<HomePage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    FridayStartupWarmupScope.maybeOf(context)?.prepare(_warmStartupPlayback);
+    FridayStartupWarmupScope.maybeOf(context)?.prepare(_warmStartupMetadata);
     final scope = BottomTabScope.maybeOf(context);
     final scrolls = scope?.scrolls;
     if (!identical(_tabScrolls, scrolls)) {
@@ -359,6 +357,10 @@ class _HomePageState extends State<HomePage> {
   @override
   Widget build(BuildContext context) {
     final surface = Theme.of(context).colorScheme.surface;
+    if (FridayStartupWarmupScope.maybeOf(context)?.waitingForHome ?? false) {
+      // Do not mount the shelves (and start artwork requests) behind Splash.
+      return Scaffold(backgroundColor: surface);
+    }
     return Scaffold(
       backgroundColor: surface,
       body: StreamBuilder<(String?, Uri?)>(

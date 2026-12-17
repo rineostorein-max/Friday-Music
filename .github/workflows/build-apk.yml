@@ -2,7 +2,7 @@ name: Build Friday Music APK
 
 on:
   push:
-    branches: [main, release/15.0.4]
+    branches: [main, release/16.0.0]
     paths: ['.github/workflows/build-apk.yml', 'app/**']
   workflow_dispatch:
     inputs:
@@ -16,16 +16,16 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: v15.0.4
-  PREVIOUS_TAG: v15.0.3
+  TAG: v16.0.0
+  PREVIOUS_TAG: v15.0.4
   APK_NAME: Friday-Music.apk
-  VERSION_CODE: "1504"
-  VERSION_NAME: 15.0.4
+  VERSION_CODE: "1600"
+  VERSION_NAME: 16.0.0
   PACKAGE_ID: com.lokify.music.fridayx
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/15.0.4'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/16.0.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -48,7 +48,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.FRIDAY_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ vars.FRIDAY_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.FRIDAY_KEY_PASSWORD }}
-          PUBLISH: ${{ github.ref == 'refs/heads/release/15.0.4' || inputs.publish_release }}
+          PUBLISH: ${{ github.ref == 'refs/heads/release/16.0.0' || inputs.publish_release }}
         run: |
           set -euo pipefail
           umask 077
@@ -69,7 +69,7 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=Friday Music CI only'
             echo 'temporary=true' >> "$GITHUB_OUTPUT"
           else
-            echo "::error::Release requires the existing v15.0.3 signing key in GitHub Actions secrets."
+            echo "::error::Release requires the existing v15.0.4 signing key in GitHub Actions secrets."
             exit 1
           fi
           KEY_ALIAS=${KEY_ALIAS:-friday-music}
@@ -108,7 +108,7 @@ jobs:
           test "$app_version" = "$VERSION_NAME+$VERSION_CODE"
           grep -Fx "const appVersion = '$VERSION_NAME';" lib/constants/version.dart
           flutter pub get
-          flutter test test/friday_startup_test.dart test/friday_home_startup_preview_test.dart test/home_song_catalog_test.dart test/friday_website_updates_test.dart test/friday_bottom_nav_retap_test.dart test/friday_playback_history_test.dart test/friday_now_playing_route_test.dart test/friday_track_selection_test.dart test/friday_audio_start_test.dart test/lokify_burst_next_test.dart
+          flutter test test/friday_startup_test.dart test/friday_home_startup_preview_test.dart test/home_song_catalog_test.dart test/friday_website_updates_test.dart test/friday_bottom_nav_retap_test.dart test/friday_playback_history_test.dart test/friday_now_playing_route_test.dart test/friday_track_selection_test.dart test/friday_audio_start_test.dart test/lokify_burst_next_test.dart test/music_search_results_test.dart test/personalized_song_search_test.dart test/recommendation_taste_test.dart test/echo_discovery_test.dart test/friday_artwork_shimmer_test.dart test/friday_local_taste_test.dart test/music_search_policy_test.dart
           for attempt in 1 2 3; do
             if flutter build apk --release --flavor github \
               --dart-define="FRIDAY_ANDROID_VERSION_CODE=$VERSION_CODE" \
@@ -165,17 +165,17 @@ jobs:
 
   release:
     needs: build
-    if: github.ref == 'refs/heads/release/15.0.4' || inputs.publish_release
+    if: github.ref == 'refs/heads/release/16.0.0' || inputs.publish_release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Require signing compatibility with v15.0.3
+      - name: Require signing compatibility with v15.0.4
         env:
           SAME_SIGNER: ${{ needs.build.outputs.same_signer }}
         run: |
           if [[ "$SAME_SIGNER" != true ]]; then
-            echo "::error::Not published: the signing certificate was not verified against v15.0.3."
+            echo "::error::Not published: the signing certificate was not verified against v15.0.4."
             exit 1
           fi
       - uses: actions/download-artifact@v4
@@ -194,6 +194,6 @@ jobs:
           if existing_tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null); then
             [[ "$existing_tag_sha" == "$GITHUB_SHA" ]] || { echo "::error::Tag already points to different source."; exit 1; }
           fi
-          notes="Bug fix: retries the selected track with a fresh stream when playback fails, without interrupting a newer song selection. Updates 15.0.3 in place. Android requires installation confirmation."
+          notes="Faster startup, a focused personalized Home feed, and continuous Search with earlier background loading. Updates 15.0.4 in place. Android requires installation confirmation."
           gh release create "$TAG" "$APK_NAME" --repo "$GITHUB_REPOSITORY" \
             --latest=false --target "$GITHUB_SHA" --title "Friday Music $VERSION_NAME" --notes "$notes"

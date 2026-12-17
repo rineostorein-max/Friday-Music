@@ -19,6 +19,8 @@
  *     please visit: https://github.com/gokadzev/Musify
  */
 
+import 'dart:async';
+
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/widgets/glass_modal.dart';
@@ -27,6 +29,7 @@ import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart' show logger, audioHandler;
 import 'package:musify/services/common_services.dart';
 import 'package:musify/services/data_manager.dart';
+import 'package:musify/services/friday_local_taste.dart';
 import 'package:musify/services/settings_manager.dart';
 import 'package:musify/utilities/app_utils.dart';
 import 'package:musify/utilities/flutter_toast.dart';
@@ -300,6 +303,7 @@ class _UserSongsPageState extends State<UserSongsPage> {
               onSubmit: () {
                 Navigator.pop(context);
                 userRecentlyPlayed.value = [];
+                unawaited(clearFridayPlayedTaste());
                 addOrUpdateData<List>('user', 'recentlyPlayedSongs', []);
                 showToast(context, context.l10n!.recentlyPlayedMsg);
               },

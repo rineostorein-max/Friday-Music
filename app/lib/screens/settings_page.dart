@@ -31,6 +31,7 @@ import 'package:musify/main.dart';
 import 'package:musify/screens/search_page.dart';
 import 'package:musify/services/common_services.dart';
 import 'package:musify/services/data_manager.dart';
+import 'package:musify/services/friday_local_taste.dart';
 import 'package:musify/services/listening_completion_profile.dart';
 import 'package:musify/services/listening_stats_service.dart';
 import 'package:musify/services/playlist_download_service.dart';
@@ -266,6 +267,7 @@ class _SettingsPageState extends State<SettingsPage> {
             confirmationMessage: context.l10n!.clearSearchHistoryQuestion,
             onSubmit: () {
               searchHistoryNotifier.value = [];
+              unawaited(clearFridaySearchTaste());
               addOrUpdateData('user', 'searchHistory', <dynamic>[]);
               showToast(context, '${context.l10n!.searchHistoryMsg}!');
             },
@@ -279,6 +281,7 @@ class _SettingsPageState extends State<SettingsPage> {
             confirmationMessage: context.l10n!.clearRecentlyPlayedQuestion,
             onSubmit: () {
               userRecentlyPlayed.value = [];
+              unawaited(clearFridayPlayedTaste());
               unawaited(clearListeningCompletion());
               addOrUpdateData('user', 'recentlyPlayedSongs', <dynamic>[]);
               showToast(context, '${context.l10n!.recentlyPlayedMsg}!');

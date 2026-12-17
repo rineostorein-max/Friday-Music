@@ -29,6 +29,7 @@ import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
 import 'package:musify/services/common_services.dart' show userRecentlyPlayed;
 import 'package:musify/services/data_manager.dart';
+import 'package:musify/services/friday_local_taste.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_startup_preview.dart';
 import 'package:musify/services/music_search_policy.dart';
@@ -58,6 +59,9 @@ void reloadSearchHistoryFromStorage() {
 }
 
 const _maxHistoryItems = 30;
+const _queryDebounce = Duration(milliseconds: 350);
+const _searchPrefetchDepth = .70;
+const _searchBatchSize = 40;
 const _discoverHistoryKey = 'searchDiscoverySeenV1';
 
 class SearchPage extends StatefulWidget {
@@ -83,6 +87,7 @@ class _SearchPageState extends State<SearchPage> {
   final FocusNode _inputNode = FocusNode();
 
   final _scroll = ScrollController();
+  Timer? _queryTimer;
   final List<Map> _songs = [];
   MusicSearchSession? _session;
   bool _loadingMore = false;
@@ -258,6 +263,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   void dispose() {
     _tabScrolls?.unregister(1, _scroll);
+    _queryTimer?.cancel();
     _session?.close();
     unawaited(_discoverySubscription?.cancel());
     _scroll.dispose();
@@ -267,7 +273,9 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _onChanged(String value) {
+    _queryTimer?.cancel();
     final query = value.trim();
+    if (_session != null && _activeQuery == query) return;
     if (query.isEmpty || isBlockedVocalSearch(query)) {
       unawaited(_search(query));
       return;
@@ -289,9 +297,15 @@ class _SearchPageState extends State<SearchPage> {
           .take(8)
           .toList();
     });
+    _queryTimer = Timer(_queryDebounce, () {
+      if (mounted && _searchBar.text.trim() == query) {
+        unawaited(_search(query));
+      }
+    });
   }
 
   Future<void> _submit([String? query]) async {
+    _queryTimer?.cancel();
     if (query != null) {
       _searchBar.value = TextEditingValue(
         text: query,
@@ -299,6 +313,10 @@ class _SearchPageState extends State<SearchPage> {
       );
     }
     _inputNode.unfocus();
+    if (_session != null && _activeQuery == _searchBar.text.trim()) {
+      if (_loadError) await _loadNext(manual: true);
+      return;
+    }
     await _search(_searchBar.text);
   }
 
@@ -343,16 +361,25 @@ class _SearchPageState extends State<SearchPage> {
       profile: _readProfile(),
     );
     _saveToHistory(query);
+    recordFridaySearchQuery(query);
     await _loadNext();
   }
 
   void _loadNearEnd() {
-    if (!_scroll.hasClients ||
+    if (_searchTabActive == false ||
+        !_scroll.hasClients ||
         !_scroll.position.hasContentDimensions ||
-        _scroll.position.extentAfter > 420) {
+        _emptyAutoPages >= 2 ||
+        _loadError) {
       return;
     }
-    if (_emptyAutoPages >= 2 || _loadError) return;
+    final position = _scroll.position;
+    // Fetch at 70% depth, well before the existing bottom control is visible.
+    // The pixel guard also helps an especially short first provider page.
+    if (position.pixels < position.maxScrollExtent * _searchPrefetchDepth &&
+        position.extentAfter > 420) {
+      return;
+    }
     unawaited(_loadNext());
   }
 
@@ -365,7 +392,11 @@ class _SearchPageState extends State<SearchPage> {
       if (manual) _emptyAutoPages = 0;
     });
     try {
-      final songs = await session.loadNext();
+      // Render the first nonempty provider page immediately. Subsequent
+      // calls can combine small continuation pages in the background.
+      final songs = await session.loadNext(
+        targetSize: _songs.isEmpty ? 1 : _searchBatchSize,
+      );
       if (!mounted || _session != session) return;
       setState(() {
         _songs.addAll(songs);
@@ -382,15 +413,10 @@ class _SearchPageState extends State<SearchPage> {
     } finally {
       if (mounted && _session == session) {
         setState(() => _loadingMore = false);
-        // A short or fully filtered page may not fill the viewport yet.
+        // Recheck after layout: the user may already be past the threshold,
+        // or a short / fully filtered batch may not fill the viewport.
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted &&
-              _session == session &&
-              _scroll.hasClients &&
-              _scroll.position.hasContentDimensions &&
-              _scroll.position.maxScrollExtent <= 0) {
-            _loadNearEnd();
-          }
+          if (mounted && _session == session) _loadNearEnd();
         });
       }
     }
@@ -565,11 +591,13 @@ class _SearchPageState extends State<SearchPage> {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Center(
-            child: _loadingMore
+            child: _loadingMore && _songs.isEmpty
                 ? const SizedBox.square(
                     dimension: 20,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
+                : _loadingMore
+                ? const SizedBox(height: 20)
                 : hasMore
                 ? TextButton(
                     onPressed: () => unawaited(_loadNext(manual: true)),

@@ -26,6 +26,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:musify/widgets/friday_artwork_shimmer.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
@@ -440,7 +441,6 @@ class QueueTile extends StatelessWidget {
                   song: song,
                   size: _artSize,
                   radius: _artRadius,
-                  colorScheme: colorScheme,
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -511,13 +511,11 @@ class _ArtworkThumbnail extends StatelessWidget {
     required this.song,
     required this.size,
     required this.radius,
-    required this.colorScheme,
   });
 
   final Map song;
   final double size;
   final double radius;
-  final ColorScheme colorScheme;
 
   @override
   Widget build(BuildContext context) {
@@ -545,6 +543,8 @@ class _ArtworkThumbnail extends StatelessWidget {
       width: size,
       height: size,
       imageUrl: imageUrl,
+      memCacheWidth: 256,
+      memCacheHeight: 256,
       imageBuilder: (_, imageProvider) => ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: Image(
@@ -555,7 +555,7 @@ class _ArtworkThumbnail extends StatelessWidget {
           centerSlice: isImageSmall ? const Rect.fromLTRB(1, 1, 1, 1) : null,
         ),
       ),
-      placeholder: (_, __) => _loading(),
+      placeholder: (_, _) => FridayArtworkShimmer(borderRadius: radius),
       errorWidget: (_, __, ___) => _fallback(),
     );
   }
@@ -564,15 +564,6 @@ class _ArtworkThumbnail extends StatelessWidget {
     size: size,
     borderRadius: radius,
     iconSize: size * 0.45,
-  );
-
-  Widget _loading() => Container(
-    width: size,
-    height: size,
-    decoration: BoxDecoration(
-      color: colorScheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(radius),
-    ),
   );
 }
 

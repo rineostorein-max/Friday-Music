@@ -11,6 +11,50 @@ Map<String, Object> song(String id, String title, {String evidence = ''}) => {
 };
 
 void main() {
+  test('batches continuations without dropping rows over 50', () async {
+    final calls = <(String, String?)>[];
+    final session = MusicSearchSession('Artist', (query, cursor) async {
+      calls.add((query, cursor));
+      final start = cursor == null ? 0 : int.parse(cursor);
+      return MusicSearchPage([
+        for (var i = start; i < start + 23; i++) song('id-$i', 'Artist $i'),
+      ], cursor: start < 46 ? '${start + 23}' : null);
+    }, refinements: false);
+
+    expect(await session.loadNext(targetSize: 40), hasLength(46));
+    expect(await session.loadNext(targetSize: 40), hasLength(23));
+    expect(session.hasMore, isFalse);
+    expect(calls, [('Artist', null), ('Artist', '23'), ('Artist', '46')]);
+
+    final large = MusicSearchSession('Artist', (_, _) async {
+      return MusicSearchPage([
+        for (var i = 0; i < 60; i++) song('id-$i', 'Artist $i'),
+      ]);
+    }, refinements: false);
+    expect(await large.loadNext(targetSize: 40), hasLength(50));
+    expect(large.hasMore, isTrue);
+    expect((await large.loadNext(targetSize: 40)).map((row) => row['ytid']), [
+      for (var i = 50; i < 60; i++) 'id-$i',
+    ]);
+    expect(large.hasMore, isFalse);
+  });
+
+  test('returns partial prefetch and retries its failed cursor', () async {
+    var calls = 0;
+    final session = MusicSearchSession('Artist', (_, cursor) async {
+      calls++;
+      if (cursor == null) {
+        return MusicSearchPage([song('a', 'Artist first')], cursor: 'next');
+      }
+      if (calls == 2) throw StateError('temporary timeout');
+      expect(cursor, 'next');
+      return MusicSearchPage([song('b', 'Artist second')]);
+    }, refinements: false);
+    expect((await session.loadNext(targetSize: 40)).single['ytid'], 'a');
+    expect((await session.loadNext(targetSize: 40)).single['ytid'], 'b');
+    expect(session.hasMore, isFalse);
+  });
+
   test(
     'follows real cursors, deduplicates and keeps results after page one',
     () async {

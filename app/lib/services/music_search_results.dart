@@ -348,25 +348,52 @@ class MusicSearchSession {
   _RelatedSearch? _related;
   final _ids = <String>{};
   final _cursors = <String>{};
+  List<Map> _overflow = [];
   int _queryIndex = 0;
   String? _cursor;
   bool _loading = false;
   bool _closed = false;
 
-  bool get hasMore => !_closed && _queryIndex < _queries.length;
+  bool get hasMore =>
+      !_closed && (_overflow.isNotEmpty || _queryIndex < _queries.length);
 
   void close() => _closed = true;
 
-  Future<List<Map>> loadNext() async {
+  /// Consume up to three consecutive provider pages per call. Never skip
+  /// tracks when a provider page crosses the UI batch boundary.
+  Future<List<Map>> loadNext({int targetSize = 1}) async {
     if (!hasMore || _loading) return const [];
     _loading = true;
     final elapsed = Stopwatch()..start();
+    final batch = _overflow;
+    _overflow = [];
+    final batchLimit = targetSize.clamp(1, 50);
+    List<Map> deliver() {
+      if (batch.length > 50) {
+        _overflow = batch.sublist(50);
+        return batch.sublist(0, 50);
+      }
+      return batch;
+    }
+
     try {
-      for (var i = 0; i < 3 && hasMore; i++) {
+      for (
+        var i = 0;
+        i < 3 && _queryIndex < _queries.length && batch.length < batchLimit;
+        i++
+      ) {
         final remaining = const Duration(seconds: 12) - elapsed.elapsed;
         if (i > 0 && remaining < const Duration(milliseconds: 500)) break;
         final query = _queries[_queryIndex];
-        final page = await _load(query, _cursor).timeout(remaining);
+        final MusicSearchPage page;
+        try {
+          page = await _load(query, _cursor).timeout(remaining);
+        } catch (_) {
+          // Give already fetched rows to the list. The failed cursor remains
+          // current, so the next prefetch can retry without a gap.
+          if (!_closed && batch.isNotEmpty) return deliver();
+          rethrow;
+        }
         if (_closed) return const [];
         final refinement = _queryIndex != 0;
         if (!refinement && refinements && _related == null) {
@@ -408,13 +435,16 @@ class MusicSearchSession {
                 song,
         ];
         if (added.isNotEmpty) {
-          return [
+          batch.addAll([
             for (final song in profile.order(added, query: _intent.original))
               Map.of(song)..remove('searchEvidence'),
-          ];
+          ]);
+          // Preserve the exact-results boundary: a short last exact page
+          // should not wait for fallback / related queries to complete.
+          if (_cursor == null) break;
         }
       }
-      return const [];
+      return deliver();
     } finally {
       _loading = false;
     }

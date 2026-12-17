@@ -23,6 +23,21 @@ MockClient metadata(Map<String, Object> data, {int status = 200}) =>
     });
 
 void main() {
+  test('16.0.0 manifest is offered to 15.0.4 but not to 16.0.0', () async {
+    final client = metadata({
+      'versionCode': 1600,
+      'versionName': '16.0.0',
+      'releaseNotes': 'Faster startup and continuous Search.',
+      'apkUrl':
+          'https://github.com/rineostorein-max/Friday-Music/releases/'
+          'download/v16.0.0/Friday-Music.apk',
+    });
+    final update = await loadFridayWebsiteUpdate(client, 1504);
+    expect(update?.versionCode, 1600);
+    expect(update?.versionName, '16.0.0');
+    expect(await loadFridayWebsiteUpdate(client, 1600), isNull);
+  });
+
   test(
     'same or older installed build is never prompted to download again',
     () async {

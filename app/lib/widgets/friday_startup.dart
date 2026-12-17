@@ -11,7 +11,7 @@ class FridayStartupGate extends StatefulWidget {
     required this.initialize,
     required this.app,
     this.waitForHome = false,
-    this.warmupLimit = const Duration(milliseconds: 900),
+    this.warmupLimit = const Duration(seconds: 3),
     super.key,
   });
 
@@ -32,17 +32,20 @@ typedef FridayHomePreparation = Future<void> Function(
 class FridayStartupWarmupScope extends InheritedWidget {
   const FridayStartupWarmupScope({
     required this.prepare,
+    this.waitingForHome = false,
     required super.child,
     super.key,
   });
 
   final void Function(FridayHomePreparation) prepare;
+  final bool waitingForHome;
 
   static FridayStartupWarmupScope? maybeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<FridayStartupWarmupScope>();
+      context.dependOnInheritedWidgetOfExactType<FridayStartupWarmupScope>();
 
   @override
-  bool updateShouldNotify(FridayStartupWarmupScope oldWidget) => false;
+  bool updateShouldNotify(FridayStartupWarmupScope oldWidget) =>
+      waitingForHome != oldWidget.waitingForHome;
 }
 
 class _FridayStartupGateState extends State<FridayStartupGate> {
@@ -107,6 +110,7 @@ class _FridayStartupGateState extends State<FridayStartupGate> {
       if (_initialized)
         FridayStartupWarmupScope(
           prepare: _prepare,
+          waitingForHome: _waitingForHome,
           child: ExcludeSemantics(
             excluding: _waitingForHome,
             child: IgnorePointer(ignoring: _waitingForHome, child: widget.app),

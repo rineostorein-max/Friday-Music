@@ -326,7 +326,11 @@ void main() {
       await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
       expect(queries, isEmpty);
+      await tester.enterText(field, 'Mov');
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.enterText(field, 'Movie song');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(queries, isEmpty);
       final search = tester.widget<CustomSearchBar>(
         find.byType(CustomSearchBar),
       );
@@ -405,6 +409,13 @@ void main() {
             matching: find.byType(Scrollable),
           )
           .first;
+      final position = tester.state<ScrollableState>(scrollView).position;
+      position.jumpTo(position.maxScrollExtent * .50);
+      await tester.pump();
+      expect(cursors, [null]);
+      position.jumpTo(position.maxScrollExtent * .71);
+      await tester.pump();
+      expect(cursors.take(2), [null, 'next']);
       await tester.scrollUntilVisible(
         find.text('Rap 20'),
         300,

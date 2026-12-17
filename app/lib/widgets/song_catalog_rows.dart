@@ -44,26 +44,19 @@ class CatalogLoadStatus extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!catalog.hasMore) return const SizedBox.shrink();
+    if (!catalog.hasMore || catalog.loading) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Center(
-        child: catalog.loading
-            ? const SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : TextButton.icon(
-                onPressed: () => unawaited(catalog.loadNext(retry: true)),
-                icon: Icon(
-                  catalog.retryRequired
-                      ? Icons.refresh_rounded
-                      : Icons.expand_more_rounded,
-                ),
-                label: Text(
-                  catalog.retryRequired ? 'Try again' : 'Load more songs',
-                ),
-              ),
+        child: TextButton.icon(
+          onPressed: () => unawaited(catalog.loadNext(retry: true)),
+          icon: Icon(
+            catalog.retryRequired
+                ? Icons.refresh_rounded
+                : Icons.expand_more_rounded,
+          ),
+          label: Text(catalog.retryRequired ? 'Try again' : 'Load more songs'),
+        ),
       ),
     );
   }

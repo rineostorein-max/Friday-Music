@@ -70,6 +70,40 @@ Map<String, Object?> searchRow(String id, String title) => {
 
 void main() {
   test(
+    'capped Home rejects extra results and stops requesting pages',
+    () async {
+      var requests = 0;
+      final catalog = HomeSongCatalog(
+        ledger: HomeSeenLedger(),
+        isOffline: () => false,
+        songLimit: 2,
+        loadPage: (_, _) async {
+          requests++;
+          return DiscoverySongsPage([
+            songFixture('11111111111', 'Malayalam First'),
+            songFixture('22222222222', 'Malayalam Second'),
+            songFixture('33333333333', 'Malayalam Third'),
+          ]);
+        },
+      )..reset(0);
+      addTearDown(catalog.dispose);
+      await catalog.loadNext(initial: true);
+      expect(catalog.songs.map((song) => song['ytid']), [
+        '11111111111',
+        '22222222222',
+      ]);
+      expect(catalog.hasMore, isFalse);
+      final previous = requests;
+      await catalog.loadNext(retry: true);
+      expect(requests, previous);
+      catalog.appendDiscovery([
+        {'ytid': '44444444444'},
+      ]);
+      expect(catalog.length, 2);
+    },
+  );
+
+  test(
     'Home checks album and channel metadata before publishing tracks',
     () async {
       final catalog = HomeSongCatalog(

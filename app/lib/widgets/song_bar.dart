@@ -27,6 +27,7 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:musify/widgets/friday_artwork_shimmer.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
@@ -858,6 +859,7 @@ class _OnlineArtwork extends StatelessWidget {
             width: size,
             height: size,
             fit: BoxFit.cover,
+            placeholder: (_, _) => const FridayArtworkShimmer(borderRadius: 10),
             memCacheWidth: 256,
             memCacheHeight: 256,
             imageBuilder: (context, imageProvider) => ClipRRect(

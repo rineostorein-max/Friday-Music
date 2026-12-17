@@ -13,6 +13,7 @@ import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/router_service.dart';
 import 'package:musify/services/settings_manager.dart' show offlineMode;
+import 'package:musify/widgets/friday_artwork_shimmer.dart';
 import 'package:musify/widgets/hero_play_pause.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/song_catalog_rows.dart';
@@ -203,7 +204,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
                           : feed)
                     : EchoDiscoveryFeed(
                         catalog.albums,
-                        catalog.songs.take(60).toList(growable: false),
+                        catalog.songs.take(50).toList(growable: false),
                         artists: catalog.artists,
                         category: _category,
                         taste: feed?.taste ?? const HomeTaste(),
@@ -300,7 +301,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
         ? 'More Malayalam songs'
         : 'More ${_category.label} songs';
     if (sources.isEmpty) {
-      if (fetching) return const LinearProgressIndicator(minHeight: 2);
+      if (fetching) return const SizedBox.shrink();
       if (offlineMode.value) return const SizedBox.shrink();
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 20),
@@ -392,7 +393,6 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
             onPressed: fetching ? null : widget.onRefresh,
           ),
         ),
-        if (fetching) const LinearProgressIndicator(minHeight: 2),
         _SongShelf(
           key: ValueKey('more-songs-${_category.name}-${widget.edition}'),
           listKey: const ValueKey('more-horizontal-song-catalog'),
@@ -593,7 +593,7 @@ class _Art extends StatelessWidget {
       imageUrl: url!,
       memCacheWidth: width,
       fit: BoxFit.cover,
-      placeholder: (_, _) => placeholder,
+      placeholder: (_, _) => const FridayArtworkShimmer(),
       errorWidget: (_, _, _) => placeholder,
     );
   }

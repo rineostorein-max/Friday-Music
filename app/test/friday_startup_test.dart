@@ -116,7 +116,6 @@ void main() {
           },
         ),
         waitForHome: true,
-        warmupLimit: const Duration(milliseconds: 900),
       ),
     );
 
@@ -127,7 +126,9 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(stillWaiting!(), isTrue);
-    await tester.pump(const Duration(milliseconds: 900));
+    await tester.pump(const Duration(milliseconds: 2999));
+    expect(find.byKey(logo), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 1));
 
     expect(find.byKey(logo), findsNothing);
     expect(stillWaiting!(), isFalse);
