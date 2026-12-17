@@ -194,6 +194,6 @@ jobs:
           if existing_tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null); then
             [[ "$existing_tag_sha" == "$GITHUB_SHA" ]] || { echo "::error::Tag already points to different source."; exit 1; }
           fi
-          notes="Fixed Home layout, uncapped Home and Search pagination, separate Search suggestions, and recommendations based on 20 seconds of listening. Updates 16.0.1 in place. Android requires installation confirmation."
+          notes="Fixed Home carousel snapping and artwork loading. Home and Search paginate without an app-imposed cap. Recommendations use recent plays with at least 20 seconds of listening. Updates 16.0.1 in place. Android requires installation confirmation."
           gh release create "$TAG" "$APK_NAME" --repo "$GITHUB_REPOSITORY" \
             --latest=false --target "$GITHUB_SHA" --title "Friday Music $VERSION_NAME" --notes "$notes"

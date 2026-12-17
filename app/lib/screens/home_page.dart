@@ -68,6 +68,7 @@ class _HomePageState extends State<HomePage> {
   final _homeScroll = ScrollController();
   int _autoPagesRemaining = 2;
   bool _autoPageScheduled = false;
+  double _catalogStart = 0;
 
   void _queueNextVisiblePage() {
     if (_autoPageScheduled || _autoPagesRemaining == 0) return;
@@ -91,9 +92,11 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  bool _atPrefetchThreshold(ScrollMetrics metrics) =>
-      metrics.maxScrollExtent > 0 &&
-      metrics.pixels >= metrics.maxScrollExtent * .67;
+  bool _atPrefetchThreshold(ScrollMetrics metrics) {
+    final catalogScroll = metrics.maxScrollExtent - _catalogStart;
+    return catalogScroll > 0 &&
+        metrics.pixels >= _catalogStart + catalogScroll * .67;
+  }
 
   late final _playing = audioHandler.playbackState
       .map((state) => state.playing)
@@ -533,11 +536,16 @@ class _HomePageState extends State<HomePage> {
           ),
           SliverPadding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
-            sliver: SongCatalogSliver(
-              catalog: _catalog,
-              placeholderSongs: _startupPreview?.songs ?? const [],
-              activeSong: activeSong,
-              playing: playing,
+            sliver: SliverLayoutBuilder(
+              builder: (_, constraints) {
+                _catalogStart = constraints.precedingScrollExtent;
+                return SongCatalogSliver(
+                  catalog: _catalog,
+                  placeholderSongs: _startupPreview?.songs ?? const [],
+                  activeSong: activeSong,
+                  playing: playing,
+                );
+              },
             ),
           ),
           const SliverToBoxAdapter(child: SizedBox(height: 16)),
