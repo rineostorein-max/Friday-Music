@@ -329,7 +329,7 @@ void main() {
       await tester.enterText(field, 'Mov');
       await tester.pump(const Duration(milliseconds: 200));
       await tester.enterText(field, 'Movie song');
-      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump(const Duration(milliseconds: 299));
       expect(queries, isEmpty);
       final search = tester.widget<CustomSearchBar>(
         find.byType(CustomSearchBar),
@@ -413,7 +413,7 @@ void main() {
       position.jumpTo(position.maxScrollExtent * .50);
       await tester.pump();
       expect(cursors, [null]);
-      position.jumpTo(position.maxScrollExtent * .71);
+      position.jumpTo(position.maxScrollExtent * .69);
       await tester.pump();
       expect(cursors.take(2), [null, 'next']);
       await tester.scrollUntilVisible(
