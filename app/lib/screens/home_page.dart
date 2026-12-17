@@ -354,7 +354,7 @@ class _HomePageState extends State<HomePage> {
     // Keep the preview as a fallback while requesting the complete Home.
     if (cached == null ||
         cached.songs.length < homeStartupBatchSize ||
-        cached.albums.isEmpty ||
+        cached.releases.isEmpty ||
         cached.artists.isEmpty) {
       _discoveryFuture = _loadInitialDiscovery();
     } else {
