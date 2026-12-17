@@ -92,8 +92,36 @@ MediaItem mapToMediaItem(Map song) {
   );
 }
 
+// Publish title/artist now, but keep the system media notification and player
+// from fetching network artwork until the selected audio source has loaded.
+const _artworkPendingKey = 'fridayArtworkPending';
+
+bool isMediaArtworkPending(MediaItem item) =>
+    item.extras?[_artworkPendingKey] == true;
+
+MediaItem deferMediaArtwork(MediaItem item) {
+  if (item.artUri?.scheme == 'file' || isMediaArtworkPending(item)) {
+    return item;
+  }
+  return item.copyWith(
+    artUri: null,
+    extras: {...?item.extras, _artworkPendingKey: true},
+  );
+}
+
+MediaItem revealLoadedMediaArtwork(MediaItem selected, MediaItem loaded) {
+  if (selected.id != loaded.id || !isMediaArtworkPending(selected)) {
+    return selected;
+  }
+  return selected.copyWith(
+    artUri: loaded.artUri,
+    extras: {...?selected.extras}..remove(_artworkPendingKey),
+  );
+}
+
 /// Supplies a native path for local files and the URL for online artwork.
 String? mediaItemArtworkSource(MediaItem item, {bool fullResolution = false}) {
+  if (isMediaArtworkPending(item)) return null;
   final uri = item.artUri;
   if (uri?.scheme == 'file') {
     final path = item.extras?['artWorkPath'];

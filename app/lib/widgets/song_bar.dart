@@ -852,7 +852,7 @@ class _OnlineArtwork extends StatelessWidget {
     if (FridayStartupWarmupScope.maybeOf(context)?.waitingForHome == true) {
       return SizedBox.square(
         dimension: size,
-        child: const FridayArtworkShimmer(borderRadius: 10),
+        child: const FridayArtworkShimmer(borderRadius: 10, animate: false),
       );
     }
     final isImageSmall = lowResImageUrl.contains('default.jpg');
@@ -865,9 +865,13 @@ class _OnlineArtwork extends StatelessWidget {
         children: <Widget>[
           FridayDeferredArtwork(
             key: ValueKey(lowResImageUrl),
+            revealDelay: const Duration(milliseconds: 120),
             placeholder: SizedBox.square(
               dimension: size,
-              child: const FridayArtworkShimmer(borderRadius: 10),
+              child: const FridayArtworkShimmer(
+                borderRadius: 10,
+                animate: false,
+              ),
             ),
             builder: (_) => CachedNetworkImage(
               imageUrl: listArtworkUrl(lowResImageUrl) ?? lowResImageUrl,
@@ -875,7 +879,7 @@ class _OnlineArtwork extends StatelessWidget {
               height: size,
               fit: BoxFit.cover,
               placeholder: (_, _) =>
-                  const FridayArtworkShimmer(borderRadius: 10),
+                  const FridayArtworkShimmer(borderRadius: 10, animate: false),
               fadeInDuration: const Duration(milliseconds: 160),
               fadeOutDuration: const Duration(milliseconds: 100),
               memCacheWidth: 192,

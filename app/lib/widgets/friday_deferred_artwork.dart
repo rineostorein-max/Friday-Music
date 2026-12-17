@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 
@@ -8,25 +10,42 @@ class FridayDeferredArtwork extends StatefulWidget {
   const FridayDeferredArtwork({
     required this.placeholder,
     required this.builder,
+    this.revealDelay = Duration.zero,
     super.key,
   });
 
   final Widget placeholder;
   final WidgetBuilder builder;
+  final Duration revealDelay;
 
   @override
   State<FridayDeferredArtwork> createState() => _FridayDeferredArtworkState();
 }
 
 class _FridayDeferredArtworkState extends State<FridayDeferredArtwork> {
-  bool _hasPainted = false;
+  bool _showImage = false;
+  Timer? _delay;
 
   void _reveal() {
-    if (mounted && !_hasPainted) setState(() => _hasPainted = true);
+    if (!mounted || _showImage) return;
+    if (widget.revealDelay == Duration.zero) {
+      setState(() => _showImage = true);
+    } else {
+      _delay ??= Timer(widget.revealDelay, () {
+        _delay = null;
+        if (mounted) setState(() => _showImage = true);
+      });
+    }
   }
 
   @override
-  Widget build(BuildContext context) => _hasPainted
+  void dispose() {
+    _delay?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _showImage
       ? widget.builder(context)
       : _OnArtworkPaint(onPaint: _reveal, child: widget.placeholder);
 }

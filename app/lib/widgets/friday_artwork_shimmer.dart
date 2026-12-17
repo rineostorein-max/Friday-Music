@@ -3,9 +3,14 @@ import 'package:material_ui/material_ui.dart';
 /// One short sweep, then a stationary placeholder. Never keeps a ticker
 /// running for each visible thumbnail on a slow or unavailable connection.
 class FridayArtworkShimmer extends StatelessWidget {
-  const FridayArtworkShimmer({super.key, this.borderRadius = 0});
+  const FridayArtworkShimmer({
+    super.key,
+    this.borderRadius = 0,
+    this.animate = true,
+  });
 
   final double borderRadius;
+  final bool animate;
 
   @override
   Widget build(BuildContext context) {
@@ -15,7 +20,7 @@ class FridayArtworkShimmer extends StatelessWidget {
       color: base,
       borderRadius: BorderRadius.circular(borderRadius),
     );
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (!animate || MediaQuery.disableAnimationsOf(context)) {
       return DecoratedBox(decoration: background);
     }
     final highlight = Color.alphaBlend(

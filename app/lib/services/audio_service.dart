@@ -1416,7 +1416,17 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
       if (_currentQueueIndex >= 0 && _currentQueueIndex < mediaItems.length) {
         final currentMediaItem = mediaItems[_currentQueueIndex];
-        mediaItem.add(currentMediaItem);
+        final selected = mediaItem.valueOrNull;
+        final tag = audioPlayer.sequenceState.currentSource?.tag;
+        final ready =
+            tag is MediaItem &&
+            tag.id == currentMediaItem.id &&
+            (selected == null || !isMediaArtworkPending(selected)) &&
+            audioPlayer.processingState != ProcessingState.loading &&
+            audioPlayer.processingState != ProcessingState.idle;
+        mediaItem.add(
+          ready ? currentMediaItem : deferMediaArtwork(currentMediaItem),
+        );
       }
     } catch (e, stackTrace) {
       logger.log(
@@ -1443,7 +1453,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         if (!_isStaleTransition(transitionId) &&
             mediaItem.valueOrNull?.id != immediateMediaItem.id) {
           clearLyricsSelection();
-          mediaItem.add(immediateMediaItem);
+          mediaItem.add(deferMediaArtwork(immediateMediaItem));
         }
       }
 
@@ -1526,7 +1536,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       clearLyricsSelection();
       // Publish the intended selection synchronously. Rapid Next taps now see
       // the updated index and no earlier microtask can replace this metadata.
-      mediaItem.add(currentMediaItem);
+      mediaItem.add(deferMediaArtwork(currentMediaItem));
 
       _emitOptimisticLoadingState(
         queueIndex: _currentQueueIndex,
@@ -2082,6 +2092,14 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       }
 
       _lastError = null;
+      if (direct) {
+        _emitOptimisticLoadingState(
+          song: songData,
+          includeMediaItem: true,
+          mediaId: mediaId,
+          transitionId: requestId,
+        );
+      }
       if (audioPlayer.playing) {
         listeningStatsService.recordListeningSessionProgress(
           wasPlaying: audioPlayer.playing,
@@ -2392,6 +2410,13 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     }
   }
 
+  void _publishLoadedArtwork(Object? sourceTag) {
+    final selected = mediaItem.valueOrNull;
+    if (selected == null || sourceTag is! MediaItem) return;
+    final revealed = revealLoadedMediaArtwork(selected, sourceTag);
+    if (!identical(revealed, selected)) mediaItem.add(revealed);
+  }
+
   Future<bool> _setAudioSourceAndPlay(
     Map song,
     AudioSource audioSource,
@@ -2477,6 +2502,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           ? playWhenReady
           : _queuePlayWhenReady;
       if (startPlayback) _startNativePlayback(track);
+      _publishLoadedArtwork(audioPlayer.sequenceState.currentSource?.tag);
       final localId = song['ytid'];
       if (localId is String && isLocalSongId(localId)) {
         unawaited(_restoreCurrentLocalArtwork(localId, audioSource));
@@ -2703,7 +2729,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
       // Update media item and queue for mini player visibility
       final mediaItem = mapToMediaItem(radioSong);
-      this.mediaItem.add(mediaItem);
+      this.mediaItem.add(deferMediaArtwork(mediaItem));
       queue.add([mediaItem]);
 
       // Build audio source from stream URL
@@ -2733,7 +2759,10 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         wasPlaying: wasPlayingBeforeSwap,
       );
 
-      await audioPlayer.play().catchError((Object e, StackTrace stackTrace) {
+      final playing = audioPlayer.play().catchError((
+        Object e,
+        StackTrace stackTrace,
+      ) {
         logger.log(
           'Error starting radio playback',
           error: e,
@@ -2741,6 +2770,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         );
         _lastError = e.toString();
       });
+      _publishLoadedArtwork(audioPlayer.sequenceState.currentSource?.tag);
+      await playing;
 
       _updatePlaybackState();
       return true;

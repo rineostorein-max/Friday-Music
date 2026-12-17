@@ -350,7 +350,12 @@ class _HomePageState extends State<HomePage> {
     _startupPreview =
         cached ?? readHomeStartupPreview(_category, taste, profile: _profile);
     _catalog = _newCatalog();
-    if (cached == null || cached.songs.length < homeStartupBatchSize) {
+    // A full song batch without shelf metadata is not a complete warmup.
+    // Keep the preview as a fallback while requesting the complete Home.
+    if (cached == null ||
+        cached.songs.length < homeStartupBatchSize ||
+        cached.albums.isEmpty ||
+        cached.artists.isEmpty) {
       _discoveryFuture = _loadInitialDiscovery();
     } else {
       _resetCatalog(_catalog, _discoveryEdition, _category);

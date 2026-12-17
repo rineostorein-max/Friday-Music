@@ -598,11 +598,12 @@ class _Art extends StatelessWidget {
         );
     if (url == null || !url!.startsWith('https://')) return placeholder;
     if (FridayStartupWarmupScope.maybeOf(context)?.waitingForHome == true) {
-      return const FridayArtworkShimmer();
+      return const FridayArtworkShimmer(animate: false);
     }
     return FridayDeferredArtwork(
       key: ValueKey(url),
-      placeholder: const FridayArtworkShimmer(),
+      revealDelay: const Duration(milliseconds: 120),
+      placeholder: const FridayArtworkShimmer(animate: false),
       builder: (_) => CachedNetworkImage(
         imageUrl: listArtworkUrl(url)!,
         fadeInDuration: const Duration(milliseconds: 160),
@@ -610,7 +611,7 @@ class _Art extends StatelessWidget {
         memCacheWidth: width,
         maxWidthDiskCache: width,
         fit: BoxFit.cover,
-        placeholder: (_, _) => const FridayArtworkShimmer(),
+        placeholder: (_, _) => const FridayArtworkShimmer(animate: false),
         errorWidget: (_, _, _) => placeholder,
       ),
     );

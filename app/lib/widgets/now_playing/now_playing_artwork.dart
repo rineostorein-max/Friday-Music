@@ -33,6 +33,7 @@ import 'package:musify/services/local_files_service.dart';
 import 'package:musify/services/lyrics/lyrics_models.dart';
 import 'package:musify/services/settings_manager.dart';
 import 'package:musify/utilities/async_loader.dart';
+import 'package:musify/utilities/mediaitem.dart';
 import 'package:musify/widgets/flip_card.dart';
 import 'package:musify/widgets/friday_artwork_shimmer.dart';
 import 'package:musify/widgets/now_playing/synced_lyrics_view.dart';
@@ -103,8 +104,9 @@ class NowPlayingArtwork extends StatelessWidget {
               builder: (context, snapshot) {
                 // Do not start a large cover download while the player is
                 // still resolving/loading the selected stream.
-                if (snapshot.data?.processingState ==
-                    AudioProcessingState.loading) {
+                if (isMediaArtworkPending(metadata) ||
+                    snapshot.data?.processingState ==
+                        AudioProcessingState.loading) {
                   return SizedBox.square(
                     dimension: imageSize,
                     child: FridayArtworkShimmer(borderRadius: borderRadius),

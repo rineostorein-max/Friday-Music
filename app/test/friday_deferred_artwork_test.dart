@@ -26,19 +26,21 @@ void main() {
               itemCount: 10,
               itemBuilder: (_, index) {
                 builtRows.add(index);
-                return Row(children: [
-                  SizedBox.square(
-                    dimension: 50,
-                    child: FridayDeferredArtwork(
-                      placeholder: const ColoredBox(color: Color(0xff333333)),
-                      builder: (_) {
-                        artworkRequests.add(index);
-                        return Text('Artwork $index');
-                      },
+                return Row(
+                  children: [
+                    SizedBox.square(
+                      dimension: 50,
+                      child: FridayDeferredArtwork(
+                        placeholder: const ColoredBox(color: Color(0xff333333)),
+                        builder: (_) {
+                          artworkRequests.add(index);
+                          return Text('Artwork $index');
+                        },
+                      ),
                     ),
-                  ),
-                  Text('Song $index'),
-                ]);
+                    Text('Song $index'),
+                  ],
+                );
               },
             ),
           ),
@@ -57,5 +59,34 @@ void main() {
     await tester.pump();
     expect(artworkRequests, contains(1));
     expect(artworkRequests, isNot(contains(2)));
+  });
+
+  testWidgets('a fast scroll discards delayed artwork before starting it', (
+    tester,
+  ) async {
+    var artworkRequests = 0;
+    final tile = Directionality(
+      textDirection: TextDirection.ltr,
+      child: FridayDeferredArtwork(
+        placeholder: const Text('Song metadata'),
+        revealDelay: const Duration(milliseconds: 120),
+        builder: (_) {
+          artworkRequests++;
+          return const Text('Cover');
+        },
+      ),
+    );
+
+    await tester.pumpWidget(tile);
+    expect(find.text('Song metadata'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(artworkRequests, 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(artworkRequests, 0);
+
+    await tester.pumpWidget(tile);
+    await tester.pump(const Duration(milliseconds: 120));
+    expect(find.text('Cover'), findsOneWidget);
   });
 }
