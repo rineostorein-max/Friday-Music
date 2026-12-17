@@ -7,6 +7,7 @@ void main() {
     tester,
   ) async {
     final artworkRequests = <int>[];
+    final builtRows = <int>{};
     final controller = ScrollController();
     addTearDown(controller.dispose);
 
@@ -23,8 +24,9 @@ void main() {
               cacheExtent: 400,
               itemExtent: 100,
               itemCount: 10,
-              itemBuilder: (_, index) => Row(
-                children: [
+              itemBuilder: (_, index) {
+                builtRows.add(index);
+                return Row(children: [
                   SizedBox.square(
                     dimension: 50,
                     child: FridayDeferredArtwork(
@@ -36,8 +38,8 @@ void main() {
                     ),
                   ),
                   Text('Song $index'),
-                ],
-              ),
+                ]);
+              },
             ),
           ),
         ),
@@ -48,7 +50,7 @@ void main() {
     expect(artworkRequests, isEmpty);
     await tester.pump();
     expect(artworkRequests, [0]);
-    expect(find.text('Song 1'), findsOneWidget); // mounted in the cache extent
+    expect(builtRows, contains(1)); // built for cache extent, not painted
     expect(find.text('Artwork 1'), findsNothing);
     controller.jumpTo(100);
     await tester.pump();
