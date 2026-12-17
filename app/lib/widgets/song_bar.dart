@@ -27,7 +27,9 @@ import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:musify/utilities/friday_list_artwork.dart';
 import 'package:musify/widgets/friday_artwork_shimmer.dart';
+import 'package:musify/widgets/friday_startup.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
@@ -846,6 +848,12 @@ class _OnlineArtwork extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (FridayStartupWarmupScope.maybeOf(context)?.waitingForHome == true) {
+      return SizedBox.square(
+        dimension: size,
+        child: const FridayArtworkShimmer(borderRadius: 10),
+      );
+    }
     final isImageSmall = lowResImageUrl.contains('default.jpg');
 
     return SizedBox(
@@ -855,13 +863,15 @@ class _OnlineArtwork extends StatelessWidget {
         alignment: Alignment.center,
         children: <Widget>[
           CachedNetworkImage(
-            imageUrl: lowResImageUrl,
+            imageUrl: listArtworkUrl(lowResImageUrl) ?? lowResImageUrl,
             width: size,
             height: size,
             fit: BoxFit.cover,
             placeholder: (_, _) => const FridayArtworkShimmer(borderRadius: 10),
-            memCacheWidth: 256,
-            memCacheHeight: 256,
+            fadeInDuration: const Duration(milliseconds: 160),
+            fadeOutDuration: const Duration(milliseconds: 100),
+            memCacheWidth: 192,
+            maxWidthDiskCache: 192,
             imageBuilder: (context, imageProvider) => ClipRRect(
               borderRadius: BorderRadius.circular(10),
               child: Stack(

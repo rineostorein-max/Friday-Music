@@ -11,6 +11,16 @@ Map<String, Object> song(String id, String title, {String evidence = ''}) => {
 };
 
 void main() {
+  test('a transport aborted after session close is ignored', () async {
+    final pending = Completer<MusicSearchPage>();
+    final session = MusicSearchSession('Song A', (_, _) => pending.future);
+    final page = session.loadNext();
+    session.close();
+    pending.completeError(StateError('transport closed'));
+    expect(await page, isEmpty);
+    expect(session.hasMore, isFalse);
+  });
+
   test('strict 30-row batches preserve all provider overflow', () async {
     final calls = <String?>[];
     final session = MusicSearchSession('Song A', (_, cursor) async {

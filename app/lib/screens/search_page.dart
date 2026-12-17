@@ -48,6 +48,8 @@ import 'package:musify/widgets/mini_player_bottom_space.dart';
 import 'package:musify/widgets/section_title.dart';
 import 'package:musify/widgets/song_bar.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
+import 'package:youtube_music_explode_dart/youtube_music_explode_dart.dart'
+    show YoutubeMusicExplode;
 
 // Global notifier so the search history stays reactive across the app.
 final ValueNotifier<List> searchHistoryNotifier = ValueNotifier<List>(
@@ -91,7 +93,9 @@ class _SearchPageState extends State<SearchPage> {
   Timer? _queryTimer;
   YoutubeExplode? _keywordClient;
   List<String> _keywords = const [];
-  int _keywordRevision = 0;
+  YoutubeMusicExplode? _searchClient;
+  YoutubeMusicExplode? _discoveryClient;
+  Object? _discoveryRequest;
   final List<Map> _songs = [];
   MusicSearchSession? _session;
   bool _loadingMore = false;
@@ -140,6 +144,8 @@ class _SearchPageState extends State<SearchPage> {
       _queueDiscovery();
     } else {
       _inputNode.unfocus();
+      _stopDiscovery();
+      _stopKeywordRequest();
     }
   }
 
@@ -203,6 +209,10 @@ class _SearchPageState extends State<SearchPage> {
       ),
     );
     final edition = _edition++;
+    final request = _discoveryRequest = Object();
+    final client = _discoveryClient = widget.loadDiscoverySongs == null
+        ? YoutubeMusicExplode()
+        : null;
     setState(() {
       _discovering = true;
       _discovery = cached.take(12).toList();
@@ -216,10 +226,14 @@ class _SearchPageState extends State<SearchPage> {
           exclude: _discoverySeen,
           load:
               widget.loadDiscoverySongs ??
-              (query) async => (await widget.loadPage(query, null)).songs,
+              (query) async => (await fetchMusicSearchPage(
+                query,
+                null,
+                client: client!.music,
+              )).songs,
         ).listen(
           (batch) {
-            if (!mounted) return;
+            if (!mounted || _discoveryRequest != request) return;
             setState(() {
               if (!receivedFresh) _discovery.clear();
               receivedFresh = true;
@@ -228,9 +242,32 @@ class _SearchPageState extends State<SearchPage> {
             _rememberDiscoveryRows();
           },
           onDone: () {
-            if (mounted) setState(() => _discovering = false);
+            if (!mounted || _discoveryRequest != request) return;
+            setState(_stopDiscovery);
           },
         );
+  }
+
+  void _stopDiscovery() {
+    _discoveryRequest = null;
+    _discoveryClient?.close();
+    _discoveryClient = null;
+    unawaited(_discoverySubscription?.cancel());
+    _discoverySubscription = null;
+    _discovering = false;
+  }
+
+  void _stopKeywordRequest() {
+    final client = _keywordClient;
+    _keywordClient = null;
+    client?.close();
+  }
+
+  void _stopSongRequest() {
+    _session?.close();
+    _session = null;
+    _searchClient?.close();
+    _searchClient = null;
   }
 
   /// The query the current results belong to. Empty means "no search active".
@@ -267,9 +304,9 @@ class _SearchPageState extends State<SearchPage> {
   void dispose() {
     _tabScrolls?.unregister(1, _scroll);
     _queryTimer?.cancel();
-    _keywordClient?.close();
-    _session?.close();
-    unawaited(_discoverySubscription?.cancel());
+    _stopKeywordRequest();
+    _stopSongRequest();
+    _stopDiscovery();
     _scroll.dispose();
     _searchBar.dispose();
     _inputNode.dispose();
@@ -287,6 +324,7 @@ class _SearchPageState extends State<SearchPage> {
 
     setState(() {
       _resetResults();
+      _stopDiscovery();
       _keywords = const [];
       _activeQuery = '';
     });
@@ -314,8 +352,8 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _resetResults() {
-    _session?.close();
-    _session = null;
+    _stopKeywordRequest();
+    _stopSongRequest();
     for (final song in _songs.take(25)) {
       if (song['ytid'] case final String id) _querySeen.add(id);
     }
@@ -331,14 +369,14 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _search(String rawQuery) async {
     final query = rawQuery.trim();
-    final revision = ++_keywordRevision;
     setState(() {
       _resetResults();
+      if (query.isNotEmpty) _stopDiscovery();
       _activeQuery = query;
       _keywords = const [];
     });
     if (query.isEmpty) {
-      if (_discovery.isEmpty) _queueDiscovery();
+      _queueDiscovery();
       return;
     }
     if (isBlockedVocalSearch(query)) return;
@@ -347,16 +385,26 @@ class _SearchPageState extends State<SearchPage> {
         widget.loadSongs == null &&
         query.length >= 2 &&
         !offlineMode.value) {
-      unawaited(_loadKeywords(query, revision));
+      unawaited(_loadKeywords(query));
     }
     final legacy = widget.loadSongs;
+    final client = _searchClient =
+        legacy == null && widget.loadPage == fetchMusicSearchPage
+        ? YoutubeMusicExplode()
+        : null;
+    final MusicSearchPageLoader load;
+    if (client != null) {
+      load = (query, cursor) =>
+          fetchMusicSearchPage(query, cursor, client: client.music);
+    } else if (legacy != null) {
+      load = (query, _) async =>
+          MusicSearchPage((await legacy(query)).whereType<Map>().toList());
+    } else {
+      load = widget.loadPage;
+    }
     _session = MusicSearchSession(
       query,
-      legacy == null
-          ? widget.loadPage
-          : (query, _) async => MusicSearchPage(
-              (await legacy(query)).whereType<Map>().toList(),
-            ),
+      load,
       refinements: legacy == null,
       profile: _readProfile(),
     );
@@ -365,19 +413,21 @@ class _SearchPageState extends State<SearchPage> {
     await _loadNext();
   }
 
-  Future<void> _loadKeywords(String query, int revision) async {
-    final client = _keywordClient ??= YoutubeExplode();
+  Future<void> _loadKeywords(String query) async {
+    final client = _keywordClient = YoutubeExplode();
     try {
       final keywords = await client.search
           .getQuerySuggestions(query)
           .timeout(const Duration(seconds: 2));
       if (!mounted ||
-          revision != _keywordRevision ||
+          _keywordClient != client ||
           _searchBar.text.trim() != query)
         return;
       setState(() => _keywords = keywords.take(12).toList(growable: false));
     } on Object {
       // Saved keyword history still works when autocomplete is unavailable.
+    } finally {
+      if (_keywordClient == client) _stopKeywordRequest();
     }
   }
 
@@ -483,6 +533,7 @@ class _SearchPageState extends State<SearchPage> {
         child: CustomScrollView(
           key: const ValueKey('music-search-scroll'),
           controller: _scroll,
+          cacheExtent: 0,
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverPadding(

@@ -457,18 +457,33 @@ void main() {
       expect(find.text('Releases'), findsNothing);
       expect(find.text('Playlists'), findsNothing);
       expect(find.text('More Malayalam songs'), findsOneWidget);
-      final hero = find.byType(PageView);
+      final hero = find.byKey(const ValueKey('friday-hero-pager'));
       final firstCover = find.byKey(const ValueKey('lokify-feature-0'));
       final categories = find.byKey(const ValueKey('lokify-home-categories'));
       expect(
-        tester.getTopLeft(firstCover).dx,
-        closeTo(tester.getTopLeft(categories).dx, .01),
+        tester.getCenter(firstCover).dx,
+        closeTo(tester.getCenter(categories).dx, .01),
       );
       expect(
         tester.getTopLeft(firstCover).dy - tester.getBottomLeft(categories).dy,
         inInclusiveRange(0, 4),
       );
-      expect(tester.widget<PageView>(hero).padEnds, isFalse);
+      expect(tester.widget<PageView>(hero).pageSnapping, isTrue);
+      await tester.drag(hero, const Offset(-245, 0));
+      await tester.pumpAndSettle();
+      final nextCover = find.byKey(const ValueKey('lokify-feature-1'));
+      expect(nextCover, findsOneWidget);
+      expect(
+        tester.getCenter(nextCover).dx,
+        closeTo(tester.getCenter(hero).dx, 1),
+      );
+      final activeDot = find.byKey(const ValueKey('friday-hero-dot-1'));
+      expect(
+        tester.widget<AnimatedContainer>(activeDot).constraints?.maxWidth,
+        18,
+      );
+      tester.widget<PageView>(hero).controller!.jumpToPage(0);
+      await tester.pumpAndSettle();
 
       expect(
         find.descendant(of: hero, matching: find.text('Thooki')),
@@ -485,6 +500,7 @@ void main() {
         isTrue,
       );
       final horizontal = find.byKey(const ValueKey('horizontal-song-catalog'));
+      expect(tester.widget<PageView>(horizontal).pageSnapping, isTrue);
       expect(find.widgetWithText(ChoiceChip, 'Malayalam'), findsOneWidget);
       expect(find.byKey(const ValueKey('tint-below-categories')), findsNothing);
       await tester.ensureVisible(horizontal);
@@ -492,6 +508,15 @@ void main() {
       for (var i = 0; i < 5 && requests == 0; i++) {
         await tester.drag(horizontal, const Offset(-320, 0));
         await tester.pumpAndSettle();
+        final shelf = find.descendant(
+          of: horizontal,
+          matching: find.byType(Scrollable),
+        );
+        final position = tester.state<ScrollableState>(shelf).position;
+        expect(
+          position.pixels / position.viewportDimension,
+          closeTo((position.pixels / position.viewportDimension).round(), .01),
+        );
       }
       expect(requests, greaterThan(0));
       expect(
@@ -534,7 +559,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Refresh song picks').hitTestable());
       await tester.pumpAndSettle();
-      expect(tester.widget<PageView>(hero).padEnds, isFalse);
+      expect(tester.widget<PageView>(hero).pageSnapping, isTrue);
       await tester.ensureVisible(hero);
       await tester.pumpAndSettle();
       final refreshedTitle = tester
@@ -552,7 +577,7 @@ void main() {
       final more = find.byKey(const ValueKey('more-horizontal-song-catalog'));
       await tester.ensureVisible(more);
       await tester.pumpAndSettle();
-      final moreList = tester.widget<ListView>(more);
+      final moreList = tester.widget<PageView>(more);
       expect(moreList.scrollDirection, Axis.horizontal);
       redraw(() => edition = 0);
       await tester.pumpAndSettle();
@@ -565,7 +590,7 @@ void main() {
       await tester.pump();
       expect(
         find.descendant(
-          of: find.byType(PageView),
+          of: find.byKey(const ValueKey('friday-hero-pager')),
           matching: find.text('Kaattuchembakam'),
         ),
         findsOneWidget,

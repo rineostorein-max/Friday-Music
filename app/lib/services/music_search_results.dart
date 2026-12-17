@@ -6,6 +6,8 @@ import 'package:musify/services/personalized_song_ranking.dart';
 import 'package:musify/services/recommendation_taste.dart' show tagCatalogTaste;
 import 'package:musify/services/settings_manager.dart' show offlineMode;
 import 'package:musify/utilities/formatter.dart';
+import 'package:youtube_music_explode_dart/youtube_music_explode_dart.dart'
+    show MusicClient;
 
 class MusicSearchPage {
   const MusicSearchPage(this.songs, {this.cursor});
@@ -21,13 +23,14 @@ typedef MusicSearchPageLoader = Future<MusicSearchPage> Function(
 
 Future<MusicSearchPage> fetchMusicSearchPage(
   String query,
-  String? cursor,
-) async {
+  String? cursor, {
+  MusicClient? client,
+}) async {
   if (query.isEmpty || isBlockedVocalSearch(query)) {
     return const MusicSearchPage([]);
   }
   if (offlineMode.value) throw StateError('Music search is offline');
-  final page = await ytMusicClient.music
+  final page = await (client ?? ytMusicClient.music)
       .searchDiscoverySongsPage(query, continuation: cursor, maxTracks: null)
       .timeout(const Duration(seconds: 11));
   recordFridayMusicReachability();
@@ -392,7 +395,8 @@ class MusicSearchSession {
         } catch (_) {
           // Give already fetched rows to the list. The failed cursor remains
           // current, so the next prefetch can retry without a gap.
-          if (!_closed && batch.isNotEmpty) return deliver();
+          if (_closed) return const [];
+          if (batch.isNotEmpty) return deliver();
           rethrow;
         }
         if (_closed) return const [];

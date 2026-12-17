@@ -9,17 +9,18 @@ import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart' show audioHandler;
 import 'package:musify/screens/now_playing_page.dart';
 import 'package:musify/services/echo_discovery.dart';
-import 'package:musify/services/artist_service.dart' show ytMusicClient;
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/router_service.dart';
 import 'package:musify/services/settings_manager.dart' show offlineMode;
 import 'package:musify/widgets/friday_artwork_shimmer.dart';
+import 'package:musify/widgets/friday_startup.dart';
+import 'package:musify/utilities/friday_list_artwork.dart';
 import 'package:musify/widgets/hero_play_pause.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/song_catalog_rows.dart';
 import 'package:youtube_music_explode_dart/youtube_music_explode_dart.dart'
-    show MusicAlbum, MusicArtist;
+    show MusicAlbum, MusicArtist, YoutubeMusicExplode;
 
 class EchoDiscovery extends StatefulWidget {
   const EchoDiscovery({
@@ -52,7 +53,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
     with AutomaticKeepAliveClientMixin {
   @override
   bool get wantKeepAlive => true;
-  final _page = PageController(viewportFraction: .93, keepPage: false);
+  final _page = PageController(keepPage: false);
   HomeCategory? _standaloneCategory;
   HomeCategory get _category => _standaloneCategory ?? widget.category;
   int _index = 0;
@@ -263,11 +264,14 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
       limit: 12,
       exclude: suggestions.take(4).map((s) => s['ytid'].toString()).toSet(),
     );
+    final albumIds = <String>{};
     final artistIds = <String>{};
     final albums = (feed?.releases ?? const <MusicAlbum>[])
         .where(
           (album) =>
-              album.id.trim().isNotEmpty && album.title.trim().isNotEmpty,
+              album.id.trim().isNotEmpty &&
+              album.title.trim().isNotEmpty &&
+              albumIds.add(album.id),
         )
         .take(10)
         .toList(growable: false);
@@ -321,12 +325,13 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
         SizedBox(
           height: (MediaQuery.sizeOf(context).width * .79).clamp(232.0, 370.0),
           child: PageView.builder(
+            key: const ValueKey('friday-hero-pager'),
             controller: _page,
-            padEnds: false,
+            pageSnapping: true,
             onPageChanged: (i) => setState(() => _index = i),
             itemCount: picks.length,
             itemBuilder: (context, i) => Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: _FeatureCard(
                 key: ValueKey('lokify-feature-$i'),
                 song: Map<String, dynamic>.from(picks[i]),
@@ -344,6 +349,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
             children: List.generate(
               picks.length,
               (i) => AnimatedContainer(
+                key: ValueKey('friday-hero-dot-$i'),
                 duration: const Duration(milliseconds: 150),
                 height: 5,
                 width: i == _index ? 18 : 5,
@@ -455,7 +461,12 @@ class _FeatureCard extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _Art(url: song['highResImage']?.toString(), width: 680),
+            _Art(
+              url: listArtworkUrl(
+                song['lowResImage'] ?? song['image'] ?? song['highResImage'],
+              ),
+              width: 200,
+            ),
             const _CoverSheen(),
             const DecoratedBox(
               decoration: BoxDecoration(
@@ -582,8 +593,13 @@ class _Art extends StatelessWidget {
           ),
         );
     if (url == null || !url!.startsWith('https://')) return placeholder;
+    if (FridayStartupWarmupScope.maybeOf(context)?.waitingForHome == true) {
+      return const FridayArtworkShimmer();
+    }
     return CachedNetworkImage(
-      imageUrl: url!,
+      imageUrl: listArtworkUrl(url)!,
+      fadeInDuration: const Duration(milliseconds: 160),
+      fadeOutDuration: const Duration(milliseconds: 100),
       memCacheWidth: width,
       maxWidthDiskCache: width,
       fit: BoxFit.cover,
@@ -627,62 +643,70 @@ class _SongShelf extends StatelessWidget {
     ];
     final chunks = (items.length + perPage - 1) ~/ perPage;
     final canLoad = catalog?.hasMore ?? false;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = (constraints.maxWidth * .94).clamp(184.0, 440.0);
-        return SizedBox(
-          height: 270,
-          child: NotificationListener<ScrollNotification>(
-            onNotification: (notification) {
-              if (notification.depth == 0 &&
-                  notification.metrics.axis == Axis.horizontal &&
-                  notification.metrics.extentAfter < width * 1.3 &&
-                  ((notification is ScrollUpdateNotification &&
-                          (notification.scrollDelta ?? 0) > 0) ||
-                      (notification is OverscrollNotification &&
-                          notification.overscroll > 0))) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (context.mounted && catalog != null)
-                    unawaited(catalog!.loadNext());
-                });
+    if (items.isEmpty && !canLoad) return const SizedBox.shrink();
+    return SizedBox(
+      height: 270,
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0 &&
+              notification.metrics.axis == Axis.horizontal &&
+              notification.metrics.extentAfter <
+                  notification.metrics.viewportDimension * 1.3 &&
+              ((notification is ScrollUpdateNotification &&
+                      (notification.scrollDelta ?? 0) > 0) ||
+                  (notification is OverscrollNotification &&
+                      notification.overscroll > 0))) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (context.mounted && catalog != null) {
+                unawaited(catalog!.loadNext());
               }
-              return false;
-            },
-            child: ListView.separated(
-              key: listKey,
-              scrollDirection: Axis.horizontal,
-              itemCount: chunks + (canLoad ? 1 : 0),
-              separatorBuilder: (_, _) => const SizedBox(width: 9),
-              itemBuilder: (_, page) => SizedBox(
-                width: width,
-                child: page == chunks
-                    ? CatalogLoadStatus(catalog: catalog!)
-                    : Column(
-                        children: [
-                          for (
-                            var i = page * perPage;
-                            i < (page + 1) * perPage && i < items.length;
-                            i++
-                          )
-                            Padding(
-                              key: ValueKey(items[i]['ytid']),
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: CatalogSongRow(
-                                song: items[i],
-                                playing: playing,
-                                activeSong: activeSong,
-                                onPlay: i < songs.length
-                                    ? () => onPlay(i)
-                                    : null,
+            });
+          }
+          return false;
+        },
+        child: PageView.builder(
+          key: listKey,
+          pageSnapping: true,
+          itemCount: chunks + (canLoad ? 1 : 0),
+          itemBuilder: (_, page) => Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: page == chunks
+                      ? catalog!.loading
+                            ? const Center(child: Text('Finding more songs…'))
+                            : CatalogLoadStatus(catalog: catalog!)
+                      : Column(
+                          children: [
+                            for (
+                              var i = page * perPage;
+                              i < (page + 1) * perPage && i < items.length;
+                              i++
+                            )
+                              Padding(
+                                key: ValueKey(items[i]['ytid']),
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: CatalogSongRow(
+                                  song: items[i],
+                                  playing: playing,
+                                  activeSong: activeSong,
+                                  onPlay: i < songs.length
+                                      ? () => onPlay(i)
+                                      : null,
+                                ),
                               ),
-                            ),
-                        ],
-                      ),
+                          ],
+                        ),
+                ),
               ),
             ),
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 }
@@ -696,6 +720,7 @@ class _AlbumShelf extends StatelessWidget {
     height: 158,
     child: ListView.separated(
       scrollDirection: Axis.horizontal,
+      cacheExtent: 0,
       itemCount: albums.length,
       separatorBuilder: (_, _) => const SizedBox(width: 8),
       itemBuilder: (context, index) {
@@ -718,7 +743,7 @@ class _AlbumShelf extends StatelessWidget {
                   borderRadius: BorderRadius.circular(13),
                   child: SizedBox.square(
                     dimension: 106,
-                    child: _Art(url: album.thumbnailUrl, width: 210),
+                    child: _Art(url: album.thumbnailUrl, width: 192),
                   ),
                 ),
                 const SizedBox(height: 7),
@@ -747,14 +772,33 @@ class _ArtistShelf extends StatefulWidget {
 
 class _ArtistShelfState extends State<_ArtistShelf> {
   final _photos = <String, Future<String?>>{};
+  final _clients = <YoutubeMusicExplode>{};
+
+  @override
+  void didUpdateWidget(_ArtistShelf oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final currentIds = widget.artists.map((entry) => entry.$1.id).toSet();
+    _photos.removeWhere((id, _) => !currentIds.contains(id));
+  }
+
+  @override
+  void dispose() {
+    for (final client in _clients) {
+      client.close();
+    }
+    _clients.clear();
+    super.dispose();
+  }
 
   Future<String?> _photo(MusicArtist artist) async {
     if (artist.thumbnailUrl?.startsWith('https://') ?? false) {
       return artist.thumbnailUrl;
     }
     if (offlineMode.value) return null;
+    final client = YoutubeMusicExplode();
+    _clients.add(client);
     try {
-      final matches = await ytMusicClient.music
+      final matches = await client.music
           .searchArtists(artist.name)
           .timeout(const Duration(seconds: 4));
       return matches
@@ -763,6 +807,8 @@ class _ArtistShelfState extends State<_ArtistShelf> {
           ?.thumbnailUrl;
     } on Object {
       return null;
+    } finally {
+      if (_clients.remove(client)) client.close();
     }
   }
 
@@ -777,11 +823,14 @@ class _ArtistShelfState extends State<_ArtistShelf> {
   @override
   Widget build(BuildContext context) {
     final artists = widget.artists;
+    final prefetching =
+        FridayStartupWarmupScope.maybeOf(context)?.waitingForHome == true;
     if (artists.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: 128,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
+        cacheExtent: 0,
         itemCount: artists.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
@@ -816,7 +865,9 @@ class _ArtistShelfState extends State<_ArtistShelf> {
                       dimension: 74,
                       child: FutureBuilder<String?>(
                         key: ValueKey(id),
-                        future: _photos.putIfAbsent(id, () => _photo(artist)),
+                        future: prefetching
+                            ? null
+                            : _photos.putIfAbsent(id, () => _photo(artist)),
                         builder: (_, snapshot) => _Art(
                           url: snapshot.data,
                           width: 160,

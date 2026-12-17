@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:hive_ce/hive_ce.dart';
 import 'package:musify/services/home_discovery_policy.dart';
@@ -11,6 +12,8 @@ const _artistKey = 'fridayValidPlayArtistCounts';
 const _legacyPlayKeys = ['fridayHomeLanguageCounts', 'fridayHomeMoodCounts'];
 const _queryLimit = 32;
 const _counterLimit = 4096;
+const _playFrequencyLimit = 0x7fffffff;
+const _playHalfLife = Duration(days: 14);
 
 Map<String, int> _counts(String key) {
   if (!Hive.isBoxOpen(_boxName)) return {};
@@ -22,7 +25,7 @@ Map<String, int> _counts(String key) {
   };
 }
 
-void _increment(String key, Iterable<String> values) {
+void _incrementSearch(String key, Iterable<String> values) {
   if (!Hive.isBoxOpen(_boxName) || values.isEmpty) return;
   final counts = _counts(key);
   for (final value in values.toSet()) {
@@ -51,19 +54,114 @@ void _increment(String key, Iterable<String> values) {
 }
 
 /// Tracks a committed/debounced search, not the intermediate keystrokes.
-/// Only counters live on disk: no timestamps or remote analytics.
+/// This does not contribute to the listening profile.
 void recordFridaySearchQuery(String query) {
   final normalized = query.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
   if (normalized.length < 2 || normalized.length > 80) return;
-  _increment(_searchKey, [normalized]);
+  _incrementSearch(_searchKey, [normalized]);
 }
 
-/// Keep compact frequency counts from playback metadata already in the app.
-void recordFridayPlayedTaste(Map song) {
+// Persist one compact checkpoint per taste, not a per-track listening log.
+// Each new play contributes one point. Decay the existing points only once
+// before adding it, so revisiting an old artist never revives old plays.
+class _PlaySignal {
+  const _PlaySignal(this.frequency, this.weight, this.lastPlayedAtMs);
+
+  final int frequency;
+  final double weight;
+  final int? lastPlayedAtMs;
+
+  static _PlaySignal? read(Object? raw) {
+    if (raw is int && raw > 0) {
+      // Counts from 16.0.1 have no timestamp. Retain their frequency and a
+      // small prior preference without assigning them false recent plays.
+      return _PlaySignal(raw, .5 * raw / (raw + 4), null);
+    }
+    if (raw is! Map) return null;
+    final frequency = raw['frequency'];
+    final weight = raw['weight'];
+    final lastPlayedAtMs = raw['lastPlayedAtMs'];
+    if (frequency is! int ||
+        frequency <= 0 ||
+        weight is! num ||
+        !weight.isFinite ||
+        weight <= 0 ||
+        lastPlayedAtMs is! int) {
+      return null;
+    }
+    return _PlaySignal(frequency, weight.toDouble(), lastPlayedAtMs);
+  }
+
+  double scoreAt(int nowMs) {
+    final lastPlayed = lastPlayedAtMs;
+    if (lastPlayed == null) return weight;
+    final ageMs = math.max(0, nowMs - lastPlayed);
+    return weight * math.pow(.5, ageMs / _playHalfLife.inMilliseconds);
+  }
+
+  Object toStoredValue() => lastPlayedAtMs == null
+      ? frequency
+      : {
+          'frequency': frequency,
+          'weight': weight,
+          'lastPlayedAtMs': lastPlayedAtMs,
+        };
+}
+
+Map<String, _PlaySignal> _playSignals(String key) {
+  if (!Hive.isBoxOpen(_boxName)) return {};
+  final raw = Hive.box(_boxName).get(key);
+  if (raw is! Map) return {};
+  return {
+    for (final entry in raw.entries)
+      if (entry.key is String)
+        if (_PlaySignal.read(entry.value) case final signal?)
+          entry.key as String: signal,
+  };
+}
+
+List<MapEntry<String, _PlaySignal>> _rankedPlays(
+  Map<String, _PlaySignal> signals,
+  int nowMs,
+) => signals.entries.toList()
+  ..sort((a, b) {
+    final byScore = b.value.scoreAt(nowMs).compareTo(a.value.scoreAt(nowMs));
+    if (byScore != 0) return byScore;
+    final byTime = (b.value.lastPlayedAtMs ?? 0).compareTo(
+      a.value.lastPlayedAtMs ?? 0,
+    );
+    if (byTime != 0) return byTime;
+    return a.key.compareTo(b.key);
+  });
+
+void _incrementPlays(String key, Iterable<String> values, int nowMs) {
+  if (!Hive.isBoxOpen(_boxName) || values.isEmpty) return;
+  final signals = _playSignals(key);
+  for (final value in values.toSet()) {
+    final previous = signals[value];
+    signals[value] = _PlaySignal(
+      math.min(_playFrequencyLimit, (previous?.frequency ?? 0) + 1),
+      (previous?.scoreAt(nowMs) ?? 0) + 1,
+      nowMs,
+    );
+  }
+  unawaited(
+    Hive.box(_boxName)
+        .put(key, {
+          for (final entry in _rankedPlays(signals, nowMs).take(_queryLimit))
+            entry.key: entry.value.toStoredValue(),
+        })
+        .catchError((Object _) {}),
+  );
+}
+
+/// Call only for a 20-second qualified occurrence. All data stays in Hive.
+void recordFridayPlayedTaste(Map song, {DateTime? playedAt}) {
+  final nowMs = (playedAt ?? DateTime.now()).millisecondsSinceEpoch;
   final languages = homeSongLanguages(song);
   final moods = homeSongMoods(song);
-  if (languages.length == 1) _increment(_languageKey, languages);
-  _increment(_moodKey, moods);
+  if (languages.length == 1) _incrementPlays(_languageKey, languages, nowMs);
+  _incrementPlays(_moodKey, moods, nowMs);
   final artists = <String, String>{};
   for (final artist in homeArtistsOf(song)) {
     if (artist.length > 80) continue;
@@ -73,12 +171,13 @@ void recordFridayPlayedTaste(Map song) {
     }
   }
   final existingArtists = {
-    for (final artist in _counts(_artistKey).keys)
+    for (final artist in _playSignals(_artistKey).keys)
       homeArtistKey(artist): artist,
   };
-  _increment(
+  _incrementPlays(
     _artistKey,
     artists.entries.map((e) => existingArtists[e.key] ?? e.value),
+    nowMs,
   );
 }
 
@@ -91,11 +190,58 @@ List<String> _rank(Map<String, int> scores) {
   return entries.map((entry) => entry.key).toList(growable: false);
 }
 
-List<String> getFridayTasteLanguages() => _rank(_counts(_languageKey));
+Map<String, _PlaySignal> _currentPlaySignals(String key) {
+  final signals = _playSignals(key);
+  // Use the untimed 16.0.1 counts as a first-session fallback only. Once
+  // timestamped plays exist, old unknown-age values must not resurface simply
+  // because the new values aged while the app was unused.
+  if (signals.values.any((signal) => signal.lastPlayedAtMs != null)) {
+    signals.removeWhere((_, signal) => signal.lastPlayedAtMs == null);
+  }
+  return signals;
+}
 
-List<String> getFridayTasteMoods() => _rank(_counts(_moodKey));
+List<String> _rankedTaste(String key, DateTime? now) => _rankedPlays(
+  _currentPlaySignals(key),
+  (now ?? DateTime.now()).millisecondsSinceEpoch,
+).map((entry) => entry.key).toList(growable: false);
 
-List<String> getFridayTasteArtists() => _rank(_counts(_artistKey));
+/// Interleave languages and genres by their actual scores, instead of
+/// permanently giving all languages precedence over every other category.
+List<HomeCategory> getFridayTasteCategories({DateTime? now}) {
+  final languages = _currentPlaySignals(_languageKey);
+  final moods = _currentPlaySignals(_moodKey);
+  final byKey = <String, HomeCategory>{};
+  final scores = <String, _PlaySignal>{};
+  for (final category in HomeCategory.values) {
+    final key = category.isLanguage
+        ? 'language:${category.languageCode}'
+        : 'mood:${category.name}';
+    final signal = category.isLanguage
+        ? languages[category.languageCode]
+        : moods[category.name];
+    if (signal != null) {
+      scores[key] = signal;
+      byKey[key] = category;
+    }
+  }
+  if (scores.values.any((signal) => signal.lastPlayedAtMs != null)) {
+    scores.removeWhere((_, signal) => signal.lastPlayedAtMs == null);
+  }
+  return _rankedPlays(
+    scores,
+    (now ?? DateTime.now()).millisecondsSinceEpoch,
+  ).map((entry) => byKey[entry.key]!).toList(growable: false);
+}
+
+List<String> getFridayTasteLanguages({DateTime? now}) =>
+    _rankedTaste(_languageKey, now);
+
+List<String> getFridayTasteMoods({DateTime? now}) =>
+    _rankedTaste(_moodKey, now);
+
+List<String> getFridayTasteArtists({DateTime? now}) =>
+    _rankedTaste(_artistKey, now);
 
 Iterable<String> getFridayTasteQueries(HomeCategory category) =>
     _rank(_counts(_searchKey)).where((query) {

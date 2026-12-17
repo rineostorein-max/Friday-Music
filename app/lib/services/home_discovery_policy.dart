@@ -97,6 +97,12 @@ enum HomeCategory {
     'Arabic North African songs',
     'أغاني لبنانية مصرية عراقية',
     'Arabic acoustic songs',
+  ]),
+  islamic('Islamic', [
+    'new Islamic nasheed official audio',
+    'Arabic nasheed Hamd',
+    'Urdu naat official audio',
+    'Malayalam Mappilappattu original songs',
   ]);
 
   const HomeCategory(this.label, this.queries);
@@ -308,6 +314,12 @@ bool acceptsHomeVideo(
     return false;
   if (category.isLanguage) {
     return homeHasLanguage(category, '${_metadata(track)} $musicMetadata');
+  }
+  if (category == HomeCategory.islamic) {
+    return RegExp(
+      _moodPatterns['islamic']!,
+      caseSensitive: false,
+    ).hasMatch('${_metadata(track)} $musicMetadata');
   }
   // Provider song-only ranked search gives mood relevance, but a decade is
   // factual: require metadata evidence rather than applying a guessed year.

@@ -103,18 +103,7 @@ class _HomePageState extends State<HomePage> {
   static (String?, Uri?) _trackKey(MediaItem? item) =>
       (item?.extras?['ytid']?.toString() ?? item?.id, item?.artUri);
 
-  List<HomeCategory> _listenedCategories() {
-    final languages = getFridayTasteLanguages();
-    final moods = getFridayTasteMoods();
-    return [
-      for (final language in languages)
-        ...HomeCategory.values.where(
-          (c) => c.isLanguage && c.languageCode == language,
-        ),
-      for (final mood in moods)
-        ...HomeCategory.values.where((c) => !c.isLanguage && c.name == mood),
-    ];
-  }
+  List<HomeCategory> _listenedCategories() => getFridayTasteCategories();
 
   HomeCategory _preferredCategory() =>
       _listenedCategories().firstOrNull ?? HomeCategory.malayalam;
@@ -470,6 +459,7 @@ class _HomePageState extends State<HomePage> {
       },
       child: CustomScrollView(
         controller: _homeScroll,
+        cacheExtent: 0,
         key: const PageStorageKey<String>('lokify-home-feed'),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [

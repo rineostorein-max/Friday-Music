@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:musify/services/artist_service.dart' show ytMusicClient;
 import 'package:musify/services/auto_offline_monitor.dart';
 import 'package:musify/services/echo_discovery.dart';
 import 'package:musify/services/home_discovery_policy.dart';
@@ -27,16 +26,29 @@ class HomeSongCatalog extends ChangeNotifier {
     this.songLimit,
     this.initialBatchSize,
     this.pageBatchSize,
-  }) : _loadPage = loadPage ?? _fetchPage,
-       _loadTrending = loadTrending ?? _fetchTrending,
-       _loadBrowse = loadBrowse ?? (loadPage == null ? _fetchBrowse : null),
+  }) : _customPage = loadPage,
+       _customTrending = loadTrending,
+       _customBrowse = loadBrowse,
        _isOffline = isOffline ?? (() => offlineMode.value);
 
   static const _browseQuery = '#echo-browse';
-  final CatalogPageLoader _loadPage;
-  final Future<DiscoverySongsPage> Function()? _loadBrowse;
+  final CatalogPageLoader? _customPage;
+  final Future<DiscoverySongsPage> Function()? _customBrowse;
+  final Future<DiscoverySongsPage> Function()? _customTrending;
+  CatalogPageLoader get _loadPage => _customPage ?? _fetchPage;
+  Future<DiscoverySongsPage> Function()? get _loadBrowse =>
+      _customBrowse ?? (_customPage == null ? _fetchBrowse : null);
+  Future<DiscoverySongsPage> Function() get _loadTrending =>
+      _customTrending ?? _fetchTrending;
+  YoutubeMusicExplode? _transport;
+  MusicClient get _music => (_transport ??= YoutubeMusicExplode()).music;
+
+  void _closeTransport() {
+    _transport?.close();
+    _transport = null;
+  }
+
   var _primed = <(String, String?), Future<DiscoverySongsPage?>>{};
-  final Future<DiscoverySongsPage> Function() _loadTrending;
   final HomeSeenLedger? ledger;
   final int? songLimit;
   final int? initialBatchSize;
@@ -115,11 +127,8 @@ class HomeSongCatalog extends ChangeNotifier {
     'Malayalam acoustic folk Kerala',
   ];
 
-  static Future<DiscoverySongsPage> _fetchPage(
-    String query,
-    String? cursor,
-  ) async {
-    final page = await ytMusicClient.music.searchDiscoverySongsPage(
+  Future<DiscoverySongsPage> _fetchPage(String query, String? cursor) async {
+    final page = await _music.searchDiscoverySongsPage(
       query,
       continuation: cursor,
       maxTracks: null,
@@ -128,14 +137,14 @@ class HomeSongCatalog extends ChangeNotifier {
     return page;
   }
 
-  static Future<DiscoverySongsPage> _fetchBrowse() async {
-    final page = await ytMusicClient.music.getHomeBrowseSongsPage();
+  Future<DiscoverySongsPage> _fetchBrowse() async {
+    final page = await _music.getHomeBrowseSongsPage();
     recordFridayMusicReachability();
     return page;
   }
 
-  static Future<DiscoverySongsPage> _fetchTrending() async {
-    final page = await ytMusicClient.music.getTrendingDiscoveryPage();
+  Future<DiscoverySongsPage> _fetchTrending() async {
+    final page = await _music.getTrendingDiscoveryPage();
     recordFridayMusicReachability();
     return page;
   }
@@ -162,6 +171,7 @@ class HomeSongCatalog extends ChangeNotifier {
     Map<String, HomeCategory> mixQueries = const {},
     List<HomeCategory> mixCategories = const [],
   }) {
+    _closeTransport();
     _category = category;
     _queryCategories = mixQueries;
     _mixCategories = mixCategories;
@@ -599,6 +609,7 @@ class HomeSongCatalog extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _closeTransport();
     _primed.clear();
     _pending.clear();
     super.dispose();
