@@ -34,7 +34,6 @@ import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/home_seen_ledger.dart';
 import 'package:musify/services/home_startup_preview.dart';
-import 'package:musify/services/recommendation_taste.dart';
 import 'package:musify/services/settings_manager.dart'
     show announcementURL, offlineMode;
 import 'package:musify/utilities/app_utils.dart';
@@ -84,13 +83,17 @@ class _HomePageState extends State<HomePage> {
           _catalog.retryRequired) {
         return;
       }
-      final nearEnd = _homeScroll.position.extentAfter < 760;
+      final nearEnd = _atPrefetchThreshold(_homeScroll.position);
       if (!nearEnd && _catalog.length >= 12) return;
       if (_autoPagesRemaining <= 0) return;
       _autoPagesRemaining--;
       unawaited(_catalog.loadNext());
     });
   }
+
+  bool _atPrefetchThreshold(ScrollMetrics metrics) =>
+      metrics.maxScrollExtent > 0 &&
+      metrics.pixels >= metrics.maxScrollExtent * .67;
 
   late final _playing = audioHandler.playbackState
       .map((state) => state.playing)
@@ -100,50 +103,111 @@ class _HomePageState extends State<HomePage> {
   static (String?, Uri?) _trackKey(MediaItem? item) =>
       (item?.extras?['ytid']?.toString() ?? item?.id, item?.artUri);
 
-  HomeCategory _preferredCategory() {
-    final language =
-        getFridayTasteLanguages().firstOrNull ??
-        getRecommendationSignals().languages.firstOrNull;
-    return HomeCategory.values.firstWhere(
-      (category) => category.isLanguage && category.languageCode == language,
-      orElse: () => HomeCategory.malayalam,
+  List<HomeCategory> _listenedCategories() {
+    final languages = getFridayTasteLanguages();
+    final moods = getFridayTasteMoods();
+    return [
+      for (final language in languages)
+        ...HomeCategory.values.where(
+          (c) => c.isLanguage && c.languageCode == language,
+        ),
+      for (final mood in moods)
+        ...HomeCategory.values.where((c) => !c.isLanguage && c.name == mood),
+    ];
+  }
+
+  HomeCategory _preferredCategory() =>
+      _listenedCategories().firstOrNull ?? HomeCategory.malayalam;
+
+  HomeTaste _listeningTaste() {
+    Map<String, double> weights(List<String> values) => {
+      for (final (i, key) in values.indexed) key: 1 / (i + 1),
+    };
+    return HomeTaste(
+      languages: weights(getFridayTasteLanguages()),
+      moods: weights(getFridayTasteMoods()),
+      artists: weights(getFridayTasteArtists().map(homeArtistKey).toList()),
     );
   }
 
   List<String> _preferredQueries(HomeCategory category) {
-    final signals = getRecommendationSignals();
+    if (category == HomeCategory.trending) return const [];
     final categoryQuery = category.label.replaceAll(' / ', ' ');
-    final moods = {...getFridayTasteMoods(), ...signals.moods};
-    return <String>[
-      if (category != HomeCategory.trending) ...[
-        for (final query in getFridayTasteQueries(category).take(2))
-          '$categoryQuery $query official songs',
-        for (final artist in signals.artists.take(3))
-          if (artist.trim().isNotEmpty) '$categoryQuery $artist official songs',
-        if (category.isLanguage)
-          for (final mood in moods.take(2))
-            for (final value in HomeCategory.values)
-              if (value.name == mood && !value.isLanguage)
-                '$categoryQuery ${value.label.replaceAll(' / ', ' ')} songs',
-      ],
+    return [
+      for (final artist in getFridayTasteArtists().take(3))
+        '$categoryQuery $artist official songs',
     ];
+  }
+
+  Map<String, HomeCategory> _mixQueries(
+    HomeCategory primary,
+    List<HomeCategory> listened,
+  ) {
+    if (_explicitCategory || listened.isEmpty) return const {};
+    final secondary = listened
+        .where((category) => category != primary)
+        .take(3)
+        .toList();
+    final discoveries = HomeCategory.values
+        .where(
+          (category) => category.isLanguage && !listened.contains(category),
+        )
+        .toList();
+    final fresh = (discoveries.isEmpty
+        ? HomeCategory.values
+              .where((c) => c.isLanguage && c != primary)
+              .toList()
+        : discoveries);
+    final discovery =
+        fresh[(_discoveryEdition + DateTime.now().day) % fresh.length];
+    final sources = secondary.isEmpty ? [discovery] : secondary;
+    final result = <String, HomeCategory>{};
+    final primarySeeds = [
+      ..._preferredQueries(primary).take(1),
+      ...primary.queries,
+    ];
+    for (var index = 0; index < primarySeeds.length; index++) {
+      result[primarySeeds[index]] = primary;
+      if (index == 0) {
+        for (final source in sources.take(2)) {
+          result[source.queries.first] = source;
+        }
+        result['latest ${discovery.label} original songs'] = discovery;
+      }
+    }
+    return result;
+  }
+
+  void _resetCatalog(
+    HomeSongCatalog catalog,
+    int edition,
+    HomeCategory category,
+  ) {
+    final listened = _explicitCategory
+        ? const <HomeCategory>[]
+        : _listenedCategories();
+    catalog.reset(
+      edition,
+      category: category,
+      preferredQueries: _preferredQueries(category),
+      mixQueries: _mixQueries(category, listened),
+      mixCategories: listened,
+    );
   }
 
   Future<EchoDiscoveryFeed> _loadDiscovery() async {
     final edition = _discoveryEdition;
     final category = _category;
     _autoPagesRemaining = 2;
-    _catalog.reset(
-      edition,
-      category: category,
-      preferredQueries: _preferredQueries(category),
-    );
+    _resetCatalog(_catalog, edition, category);
     await _catalog.loadNext(initial: true);
     if (!mounted || edition != _discoveryEdition) {
       return EchoDiscoveryFeed(const [], const [], category: category);
     }
-    final taste = getPlaybackTaste();
-    _catalog.rankInitialSongs(taste);
+    final taste = _listeningTaste();
+    if (!_homeScroll.hasClients || _homeScroll.offset <= 0) {
+      _catalog.rankInitialSongs(taste);
+    }
     final result = EchoDiscoveryFeed(
       _catalog.albums,
       _catalog.songs.toList(growable: false),
@@ -209,10 +273,10 @@ class _HomePageState extends State<HomePage> {
     );
     _backgroundCatalog = background;
     try {
-      background.reset(
+      _resetCatalog(
+        background,
         DateTime.now().millisecondsSinceEpoch ~/ 60000,
-        category: category,
-        preferredQueries: _preferredQueries(category),
+        category,
       );
       for (var page = 0; page < 6 && background.hasMore; page++) {
         await background.loadNext(initial: page == 0);
@@ -235,6 +299,8 @@ class _HomePageState extends State<HomePage> {
                 ? _lastSuccessfulDiscovery
                 : current,
             exclude: liveExcluded,
+            releases: background.albums,
+            artists: background.artists,
           )) {
             return;
           }
@@ -276,7 +342,7 @@ class _HomePageState extends State<HomePage> {
     if (_category == category) return;
     setState(() {
       _category = category;
-      _startupPreview = readHomeStartupPreview(category, getPlaybackTaste());
+      _startupPreview = readHomeStartupPreview(category, _listeningTaste());
       _refreshing = false;
       _discoveryEdition++;
       _discoveryFuture = _loadDiscovery();
@@ -288,7 +354,7 @@ class _HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _category = _preferredCategory();
-    final taste = getPlaybackTaste();
+    final taste = _listeningTaste();
     final cached = openHomeStartupSession(
       _category,
       taste,
@@ -298,16 +364,13 @@ class _HomePageState extends State<HomePage> {
     _startupPreview = cached ?? readHomeStartupPreview(_category, taste);
     _catalog = HomeSongCatalog(
       ledger: HomeSeenLedger.open(),
-      songLimit: homeStartupBatchSize,
+      initialBatchSize: homeStartupBatchSize,
+      pageBatchSize: 28,
     )..addListener(_queueNextVisiblePage);
-    if (cached == null) {
+    if (cached == null || cached.songs.length < homeStartupBatchSize) {
       _discoveryFuture = _loadDiscovery();
     } else {
-      _catalog.reset(
-        _discoveryEdition,
-        category: _category,
-        preferredQueries: _preferredQueries(_category),
-      );
+      _resetCatalog(_catalog, _discoveryEdition, _category);
       _catalog.seedStartup(cached);
       _lastSuccessfulDiscovery = cached;
       _discoveryFuture = Future.value(cached);
@@ -393,7 +456,7 @@ class _HomePageState extends State<HomePage> {
       onNotification: (notification) {
         if (notification.depth == 0 &&
             notification.metrics.axis == Axis.vertical &&
-            notification.metrics.extentAfter < 760 &&
+            _atPrefetchThreshold(notification.metrics) &&
             ((notification is ScrollUpdateNotification &&
                     (notification.scrollDelta ?? 0) > 0) ||
                 (notification is OverscrollNotification &&
@@ -487,6 +550,7 @@ class _HomePageState extends State<HomePage> {
               playing: playing,
             ),
           ),
+          const SliverToBoxAdapter(child: SizedBox(height: 16)),
           const SliverMiniPlayerBottomSpace(),
         ],
       ),

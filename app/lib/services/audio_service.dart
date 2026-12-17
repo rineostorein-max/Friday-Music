@@ -32,6 +32,7 @@ import 'package:musify/constants/clients.dart';
 import 'package:musify/main.dart';
 import 'package:musify/models/position_data.dart';
 import 'package:musify/services/friday_local_taste.dart';
+import 'package:musify/services/friday_valid_play.dart';
 import 'package:musify/services/android_equalizer_profile.dart';
 import 'package:musify/services/audio_service_android_auto.dart';
 import 'package:musify/services/common_services.dart';
@@ -170,7 +171,10 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   // Background stream preload state.
   Timer? _upcomingPreloadTimer;
   bool _upcomingPreloadInFlight = false;
-  ({Map song, AudioSource source, int transition})? _pendingPlayedTaste;
+  ({FridayValidPlay play, AudioSource source, int transition})? _playedTaste;
+  final Stopwatch _playedTasteClock = Stopwatch()..start();
+  Timer? _playedTasteTimer;
+  int _tasteSeeksInFlight = 0;
 
   // Playback, history, and timing limits.
   static const int _maxConsecutiveErrors = 3;
@@ -378,17 +382,58 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         );
   }
 
+  void _pausePlayedTaste() {
+    _playedTasteTimer?.cancel();
+    _playedTasteTimer = null;
+    _playedTaste?.play.interrupt();
+  }
+
   void _recordTasteOnPlayback(PlayerState state) {
-    final pending = _pendingPlayedTaste;
-    if (pending == null ||
+    final occurrence = _playedTaste;
+    if (occurrence == null ||
+        occurrence.play.qualified ||
+        _tasteSeeksInFlight > 0 ||
         !state.playing ||
         state.processingState != ProcessingState.ready ||
-        pending.transition != _songTransitionCounter ||
-        !identical(audioPlayer.audioSource, pending.source)) {
+        occurrence.transition != _songTransitionCounter ||
+        !identical(audioPlayer.audioSource, occurrence.source)) {
+      _pausePlayedTaste();
       return;
     }
-    _pendingPlayedTaste = null;
-    recordFridayPlayedTaste(pending.song);
+    if (_playedTasteTimer != null) return;
+    occurrence.play.sample(audioPlayer.position, _playedTasteClock.elapsed);
+    _playedTasteTimer = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (!identical(_playedTaste, occurrence) ||
+          !audioPlayer.playing ||
+          audioPlayer.processingState != ProcessingState.ready ||
+          occurrence.transition != _songTransitionCounter ||
+          !identical(audioPlayer.audioSource, occurrence.source)) {
+        _pausePlayedTaste();
+        return;
+      }
+      if (occurrence.play.sample(
+        audioPlayer.position,
+        _playedTasteClock.elapsed,
+        speed: audioPlayer.speed,
+      )) {
+        _pausePlayedTaste();
+        recordFridayPlayedTaste(occurrence.play.song);
+      }
+    });
+  }
+
+  Future<void> _seekWithoutTasteProgress(
+    Duration position, {
+    int? index,
+  }) async {
+    _tasteSeeksInFlight++;
+    _pausePlayedTaste();
+    try {
+      await audioPlayer.seek(position, index: index);
+    } finally {
+      _tasteSeeksInFlight--;
+      _recordTasteOnPlayback(audioPlayer.playerState);
+    }
   }
 
   void _debouncedStateUpdate() {
@@ -1831,7 +1876,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     _songTransitionCounter++;
     _activeTrackStream = null;
     _queuePlayWhenReady = false;
-    _pendingPlayedTaste = null;
+    _pausePlayedTaste();
+    _playedTaste = null;
     _debounceTimer?.cancel();
     _completionEventPending = false;
     _currentLoadingIndex = -1;
@@ -1904,7 +1950,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final relative = originalPosition < start
           ? Duration.zero
           : originalPosition - start;
-      await audioPlayer.seek(relative, index: index);
+      await _seekWithoutTasteProgress(relative, index: index);
       return;
     }
   }
@@ -1927,7 +1973,12 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
   @override
   Future<void> setSpeed(double speed) async {
-    await audioPlayer.setSpeed(speed);
+    _pausePlayedTaste();
+    try {
+      await audioPlayer.setSpeed(speed);
+    } finally {
+      _recordTasteOnPlayback(audioPlayer.playerState);
+    }
     _updatePlaybackState();
   }
 
@@ -1937,7 +1988,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       listeningStatsService.recordListeningSessionProgress(
         wasPlaying: audioPlayer.playing,
       );
-      await audioPlayer.seek(position);
+      await _seekWithoutTasteProgress(position);
       unawaited(listeningStatsService.flush());
     } catch (e, stackTrace) {
       logger.log('Error in seek()', error: e, stackTrace: stackTrace);
@@ -2333,6 +2384,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       final wasPlayingBeforeSwap = audioPlayer.playing;
 
       _activeTrackStream = null;
+      _pausePlayedTaste();
       final loadedDuration = await audioPlayer
           .setAudioSource(audioSource, initialPosition: initialPosition)
           .timeout(_songTransitionTimeout);
@@ -2378,22 +2430,22 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
               canRetry: allowOnlineRetry,
             );
       _activeTrackStream = track;
-      // A retry never counts a song twice; carry only an unrecorded start
-      // through the source replacement. Paused preloads don't count as plays.
-      if (_recoveringStreamTransition == null || _pendingPlayedTaste != null) {
-        _pendingPlayedTaste = (
-          song: song,
-          source: audioSource,
-          transition: _songTransitionCounter,
-        );
-      }
+      final previousPlay = _playedTaste?.play;
+      final recoveringSameOccurrence =
+          transitionId != null &&
+          _recoveringStreamTransition == transitionId &&
+          previousPlay != null &&
+          previousPlay.song['ytid'] == song['ytid'];
+      _playedTaste = (
+        play: recoveringSameOccurrence ? previousPlay : FridayValidPlay(song),
+        source: audioSource,
+        transition: _songTransitionCounter,
+      );
       final startPlayback = transitionId == null
           ? playWhenReady
           : _queuePlayWhenReady;
-      if (startPlayback) {
-        _startNativePlayback(track);
-        _recordTasteOnPlayback(audioPlayer.playerState);
-      }
+      if (startPlayback) _startNativePlayback(track);
+      _recordTasteOnPlayback(audioPlayer.playerState);
       _history.noteLoaded(song);
       unawaited(updateRecentlyPlayed(song['ytid'], songFallback: song));
 
@@ -2633,6 +2685,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
 
       // Radio has its own URL and must not use song stream recovery.
       _activeTrackStream = null;
+      _pausePlayedTaste();
+      _playedTaste = null;
       // Play the radio stream
       await audioPlayer
           .setAudioSource(audioSource)
@@ -2803,9 +2857,22 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         countCurrentTick: true,
         wasPlaying: audioPlayer.playing,
       );
-      await audioPlayer.seek(Duration.zero);
+      _pausePlayedTaste();
+      final oldOccurrence = _playedTaste;
+      _playedTaste = null;
+      await _seekWithoutTasteProgress(Duration.zero);
       final song = currentSong;
       if (song != null) {
+        if (oldOccurrence != null &&
+            oldOccurrence.transition == _songTransitionCounter &&
+            identical(oldOccurrence.source, audioPlayer.audioSource)) {
+          _playedTaste = (
+            play: FridayValidPlay(song),
+            source: oldOccurrence.source,
+            transition: _songTransitionCounter,
+          );
+          _recordTasteOnPlayback(audioPlayer.playerState);
+        }
         listeningStatsService.startListeningSession(
           song,
           duration: audioPlayer.duration,

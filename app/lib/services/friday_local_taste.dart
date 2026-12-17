@@ -5,8 +5,10 @@ import 'package:musify/services/home_discovery_policy.dart';
 
 const _boxName = 'userNoBackup';
 const _searchKey = 'fridayHomeQueryCounts';
-const _languageKey = 'fridayHomeLanguageCounts';
-const _moodKey = 'fridayHomeMoodCounts';
+const _languageKey = 'fridayValidPlayLanguageCounts';
+const _moodKey = 'fridayValidPlayMoodCounts';
+const _artistKey = 'fridayValidPlayArtistCounts';
+const _legacyPlayKeys = ['fridayHomeLanguageCounts', 'fridayHomeMoodCounts'];
 const _queryLimit = 32;
 const _counterLimit = 4096;
 
@@ -62,23 +64,22 @@ void recordFridayPlayedTaste(Map song) {
   final moods = homeSongMoods(song);
   if (languages.length == 1) _increment(_languageKey, languages);
   _increment(_moodKey, moods);
-}
-
-Map<String, int> _mergedCounts(String key, Set<String> Function(Map) extract) {
-  // A play is a stronger signal than a search, but repeat searches still count.
-  final result = _counts(key).map((key, value) => MapEntry(key, 3 * value));
-  for (final entry in _counts(_searchKey).entries) {
-    final matches = extract({'title': entry.key});
-    if (key == _languageKey && matches.length != 1) continue;
-    for (final value in matches) {
-      result.update(
-        value,
-        (old) => old + entry.value,
-        ifAbsent: () => entry.value,
-      );
+  final artists = <String, String>{};
+  for (final artist in homeArtistsOf(song)) {
+    if (artist.length > 80) continue;
+    final key = homeArtistKey(artist);
+    if (key.isNotEmpty && key != 'variousartists' && key != 'unknownartist') {
+      artists.putIfAbsent(key, () => artist);
     }
   }
-  return result;
+  final existingArtists = {
+    for (final artist in _counts(_artistKey).keys)
+      homeArtistKey(artist): artist,
+  };
+  _increment(
+    _artistKey,
+    artists.entries.map((e) => existingArtists[e.key] ?? e.value),
+  );
 }
 
 List<String> _rank(Map<String, int> scores) {
@@ -90,11 +91,11 @@ List<String> _rank(Map<String, int> scores) {
   return entries.map((entry) => entry.key).toList(growable: false);
 }
 
-List<String> getFridayTasteLanguages() =>
-    _rank(_mergedCounts(_languageKey, homeSongLanguages));
+List<String> getFridayTasteLanguages() => _rank(_counts(_languageKey));
 
-List<String> getFridayTasteMoods() =>
-    _rank(_mergedCounts(_moodKey, homeSongMoods));
+List<String> getFridayTasteMoods() => _rank(_counts(_moodKey));
+
+List<String> getFridayTasteArtists() => _rank(_counts(_artistKey));
 
 Iterable<String> getFridayTasteQueries(HomeCategory category) =>
     _rank(_counts(_searchKey)).where((query) {
@@ -112,6 +113,7 @@ Future<void> clearFridaySearchTaste() async {
 
 Future<void> clearFridayPlayedTaste() async {
   if (Hive.isBoxOpen(_boxName)) {
-    await Hive.box(_boxName).deleteAll([_languageKey, _moodKey]);
+    await Hive.box(_boxName)
+        .deleteAll([_languageKey, _moodKey, _artistKey, ..._legacyPlayKeys]);
   }
 }

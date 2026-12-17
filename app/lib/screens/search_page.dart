@@ -47,6 +47,7 @@ import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
 import 'package:musify/widgets/section_title.dart';
 import 'package:musify/widgets/song_bar.dart';
+import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 // Global notifier so the search history stays reactive across the app.
 final ValueNotifier<List> searchHistoryNotifier = ValueNotifier<List>(
@@ -59,9 +60,9 @@ void reloadSearchHistoryFromStorage() {
 }
 
 const _maxHistoryItems = 30;
-const _queryDebounce = Duration(milliseconds: 350);
-const _searchPrefetchDepth = .70;
-const _searchBatchSize = 40;
+const _queryDebounce = Duration(milliseconds: 300);
+const _searchPrefetchDepth = .68;
+const _searchBatchSize = 30;
 const _discoverHistoryKey = 'searchDiscoverySeenV1';
 
 class SearchPage extends StatefulWidget {
@@ -88,12 +89,14 @@ class _SearchPageState extends State<SearchPage> {
 
   final _scroll = ScrollController();
   Timer? _queryTimer;
+  YoutubeExplode? _keywordClient;
+  List<String> _keywords = const [];
+  int _keywordRevision = 0;
   final List<Map> _songs = [];
   MusicSearchSession? _session;
   bool _loadingMore = false;
   bool _loadError = false;
   int _emptyAutoPages = 0;
-  List<String> _suggestions = [];
   List<Map> _discovery = [];
   final _discoverySeen = <String>{};
   final _querySeen = <String>{};
@@ -264,6 +267,7 @@ class _SearchPageState extends State<SearchPage> {
   void dispose() {
     _tabScrolls?.unregister(1, _scroll);
     _queryTimer?.cancel();
+    _keywordClient?.close();
     _session?.close();
     unawaited(_discoverySubscription?.cancel());
     _scroll.dispose();
@@ -281,21 +285,10 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
 
-    // Suggestions come only from the local history. Never query generic
-    // YouTube autocomplete as it can prompt users with nonmusic results.
-    _resetResults();
-    final needle = query.toLowerCase();
     setState(() {
+      _resetResults();
+      _keywords = const [];
       _activeQuery = '';
-      _suggestions = searchHistoryNotifier.value
-          .whereType<String>()
-          .where(
-            (item) =>
-                !isBlockedVocalSearch(item) &&
-                item.toLowerCase().contains(needle),
-          )
-          .take(8)
-          .toList();
     });
     _queryTimer = Timer(_queryDebounce, () {
       if (mounted && _searchBar.text.trim() == query) {
@@ -338,10 +331,11 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _search(String rawQuery) async {
     final query = rawQuery.trim();
+    final revision = ++_keywordRevision;
     setState(() {
       _resetResults();
       _activeQuery = query;
-      _suggestions = const [];
+      _keywords = const [];
     });
     if (query.isEmpty) {
       if (_discovery.isEmpty) _queueDiscovery();
@@ -349,6 +343,12 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (isBlockedVocalSearch(query)) return;
 
+    if (widget.loadPage == fetchMusicSearchPage &&
+        widget.loadSongs == null &&
+        query.length >= 2 &&
+        !offlineMode.value) {
+      unawaited(_loadKeywords(query, revision));
+    }
     final legacy = widget.loadSongs;
     _session = MusicSearchSession(
       query,
@@ -365,6 +365,22 @@ class _SearchPageState extends State<SearchPage> {
     await _loadNext();
   }
 
+  Future<void> _loadKeywords(String query, int revision) async {
+    final client = _keywordClient ??= YoutubeExplode();
+    try {
+      final keywords = await client.search
+          .getQuerySuggestions(query)
+          .timeout(const Duration(seconds: 2));
+      if (!mounted ||
+          revision != _keywordRevision ||
+          _searchBar.text.trim() != query)
+        return;
+      setState(() => _keywords = keywords.take(12).toList(growable: false));
+    } on Object {
+      // Saved keyword history still works when autocomplete is unavailable.
+    }
+  }
+
   void _loadNearEnd() {
     if (_searchTabActive == false ||
         !_scroll.hasClients ||
@@ -374,7 +390,7 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
     final position = _scroll.position;
-    // Fetch at 70% depth, well before the existing bottom control is visible.
+    // Fetch at 68% depth, well before the existing bottom control is visible.
     // The pixel guard also helps an especially short first provider page.
     if (position.pixels < position.maxScrollExtent * _searchPrefetchDepth &&
         position.extentAfter > 420) {
@@ -396,6 +412,7 @@ class _SearchPageState extends State<SearchPage> {
       // calls can combine small continuation pages in the background.
       final songs = await session.loadNext(
         targetSize: _songs.isEmpty ? 1 : _searchBatchSize,
+        maxSize: _searchBatchSize,
       );
       if (!mounted || _session != session) return;
       setState(() {
@@ -435,7 +452,7 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _removeFromHistory(String query) async {
     final confirm = await _showConfirmationDialog() ?? false;
-    if (!confirm) return;
+    if (!mounted || !confirm) return;
     _writeHistory(List.from(searchHistoryNotifier.value)..remove(query));
   }
 
@@ -447,7 +464,7 @@ class _SearchPageState extends State<SearchPage> {
   @override
   Widget build(BuildContext context) {
     final primaryColor = Theme.of(context).colorScheme.primary;
-    final showQueries = _suggestions.isNotEmpty || _activeQuery.isEmpty;
+    final input = _searchBar.text.trim();
 
     return Scaffold(
       appBar: GlassAppBar(title: Text(context.l10n!.search)),
@@ -480,14 +497,14 @@ class _SearchPageState extends State<SearchPage> {
                 ),
               ),
             ),
-            if (_activeQuery.isEmpty && _searchBar.text.trim().isEmpty)
-              ..._buildDiscoverySlivers(primaryColor),
-            if (showQueries)
-              SliverPadding(
-                padding: commonSingleChildScrollViewPadding,
-                sliver: SliverToBoxAdapter(child: _buildQueries()),
-              )
-            else
+            if (input.isEmpty) ..._buildDiscoverySlivers(primaryColor),
+            SliverPadding(
+              padding: commonSingleChildScrollViewPadding,
+              sliver: SliverToBoxAdapter(
+                child: _buildQueries(input, primaryColor),
+              ),
+            ),
+            if (_activeQuery.isNotEmpty)
               ..._buildResultSlivers(context, primaryColor),
             const SliverMiniPlayerBottomSpace(),
           ],
@@ -527,22 +544,37 @@ class _SearchPageState extends State<SearchPage> {
       ),
   ];
 
-  /// Suggestions while typing, otherwise the saved search history.
-  Widget _buildQueries() {
+  /// Keyword completions are text-only and stay above playable results.
+  Widget _buildQueries(String input, Color primaryColor) {
     return ValueListenableBuilder<List>(
       key: const ValueKey('queries'),
       valueListenable: searchHistoryNotifier,
       builder: (context, history, _) {
-        final items = _suggestions.isNotEmpty
-            ? _suggestions
-            : history
-                  .whereType<String>()
-                  .where((q) => !isBlockedVocalSearch(q))
-                  .toList();
-        final isHistory = _suggestions.isEmpty;
-
+        final isHistory = input.isEmpty;
+        final needle = input.toLowerCase();
+        final seen = <String>{};
+        final items =
+            [...history.whereType<String>(), if (!isHistory) ..._keywords]
+                .map((query) => query.trim())
+                .where((query) {
+                  if (query.isEmpty || isBlockedVocalSearch(query))
+                    return false;
+                  final key = query.toLowerCase();
+                  return (isHistory ||
+                          (key != needle && key.contains(needle))) &&
+                      seen.add(key);
+                })
+                .take(isHistory ? _maxHistoryItems : 8)
+                .toList();
+        if (items.isEmpty) return const SizedBox.shrink();
         return Column(
           children: [
+            if (!isHistory)
+              SectionTitle(
+                'Suggestions',
+                primaryColor,
+                icon: FluentIcons.search_24_regular,
+              ),
             for (var i = 0; i < items.length; i++)
               CustomBar(
                 items[i],

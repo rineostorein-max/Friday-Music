@@ -11,6 +11,26 @@ Map<String, Object> song(String id, String title, {String evidence = ''}) => {
 };
 
 void main() {
+  test('strict 30-row batches preserve all provider overflow', () async {
+    final calls = <String?>[];
+    final session = MusicSearchSession('Song A', (_, cursor) async {
+      calls.add(cursor);
+      final offset = cursor == null ? 0 : 45;
+      return MusicSearchPage([
+        for (var i = offset; i < offset + 45; i++) song('id-$i', 'Song A'),
+      ], cursor: cursor == null ? 'second' : null);
+    }, refinements: false);
+    final first = await session.loadNext(maxSize: 30);
+    final second = await session.loadNext(targetSize: 30, maxSize: 30);
+    final third = await session.loadNext(targetSize: 30, maxSize: 30);
+    expect([first.length, second.length, third.length], [30, 30, 30]);
+    expect([...first, ...second, ...third].map((row) => row['ytid']).toSet(), {
+      for (var i = 0; i < 90; i++) 'id-$i',
+    });
+    expect(calls, [null, 'second']);
+    expect(session.hasMore, isFalse);
+  });
+
   test('batches continuations without dropping rows over 50', () async {
     final calls = <(String, String?)>[];
     final session = MusicSearchSession('Artist', (query, cursor) async {

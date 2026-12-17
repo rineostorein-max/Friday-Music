@@ -247,6 +247,7 @@ bool homeHasLanguage(HomeCategory category, String text) {
 }
 
 const _moodPatterns = {
+  'islamic': r'\b(islamic|nasheed|nasheeds|naat|hamd|mappilappattu)\b',
   'melody': r'\b(melod(?:y|ic|ious)|ballad|soft|romantic|love song)\b',
   'hipHop': r'\b(rap|hip[ -]?hop|vedan|dabzee|fejo|eminem|kendrick lamar)\b',
   'party': r'\b(party|dance|remix|kuthu|energy|club edit)\b',
@@ -276,10 +277,11 @@ Set<String> homeSongMoods(Map song) {
   if (legacy == 'melody') tags.add('melody');
   if (legacy == 'energy') tags.add('party');
   final evidence =
-      '${song['title'] ?? ''} ${song['artist'] ?? ''} ${song['movie'] ?? ''}'
-          .toLowerCase();
+      '${song['title'] ?? ''} ${song['artist'] ?? ''} '
+      '${song['movie'] ?? ''} ${song['genre'] ?? ''} ${song['category'] ?? ''}';
   for (final pattern in _moodPatterns.entries) {
-    if (RegExp(pattern.value).hasMatch(evidence)) tags.add(pattern.key);
+    if (RegExp(pattern.value, caseSensitive: false).hasMatch(evidence))
+      tags.add(pattern.key);
   }
   return tags;
 }
@@ -519,4 +521,49 @@ List<Map> rankFreshHomeSongs(
     if (limit != null && output.length >= limit) break;
   }
   return limit == null ? output : output.take(limit).toList(growable: false);
+}
+
+/// Pick unique candidates from provider pools with a 60/25/15 cadence.
+List<T> mixHomeCandidates<T>(
+  Iterable<T> candidates,
+  Map Function(T) songOf,
+  List<HomeCategory> preferences,
+  int limit,
+) {
+  if (preferences.isEmpty)
+    return candidates.take(limit).toList(growable: false);
+  final buckets = List.generate(3, (_) => <T>[]);
+  for (final item in candidates) {
+    final song = songOf(item);
+    final source = song['homeSourceCategory'];
+    final index = preferences.indexWhere(
+      (category) =>
+          source == category.name ||
+          (source == null &&
+              (category.isLanguage
+                  ? homeSongLanguages(song).contains(category.languageCode)
+                  : homeSongMoods(song).contains(category.name))),
+    );
+    buckets[index < 0
+            ? 2
+            : index == 0
+            ? 0
+            : 1]
+        .add(item);
+  }
+  const cadence = [0, 0, 1, 0, 2, 0, 1, 0, 0, 1, 0, 2, 0, 0, 1, 0, 2, 0, 1, 0];
+  final positions = [0, 0, 0];
+  final result = <T>[];
+  while (result.length < limit) {
+    final wanted = cadence[result.length % cadence.length];
+    final group = [
+      wanted,
+      0,
+      1,
+      2,
+    ].firstWhere((i) => positions[i] < buckets[i].length, orElse: () => -1);
+    if (group < 0) break;
+    result.add(buckets[group][positions[group]++]);
+  }
+  return result;
 }

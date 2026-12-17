@@ -9,6 +9,7 @@ import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart' show audioHandler;
 import 'package:musify/screens/now_playing_page.dart';
 import 'package:musify/services/echo_discovery.dart';
+import 'package:musify/services/artist_service.dart' show ytMusicClient;
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/router_service.dart';
@@ -57,7 +58,6 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
   int _index = 0;
   final _previous = <int, Set<String>>{};
   final _visible = <int, Set<String>>{};
-  Set<String> _previousArtists = {}, _visibleArtists = {};
 
   @override
   void didUpdateWidget(EchoDiscovery oldWidget) {
@@ -65,7 +65,6 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
     if (oldWidget.category != widget.category) {
       _previous.clear();
       _visible.clear();
-      _previousArtists = _visibleArtists = {};
     }
     if (oldWidget.edition != widget.edition ||
         oldWidget.category != widget.category) {
@@ -73,7 +72,6 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
         _previous
           ..clear()
           ..addAll(_visible);
-        _previousArtists = _visibleArtists;
       }
       _index = 0;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -123,7 +121,6 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
         _standaloneCategory = category;
         _previous.clear();
         _visible.clear();
-        _previousArtists = _visibleArtists = {};
         _index = 0;
       });
     }
@@ -242,11 +239,10 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
       final candidates = sources.where((s) => !exclude.contains(s['ytid']));
       final useTaste = _category != HomeCategory.trending;
       return noRepeat
-          ? rankFreshHomeSongs(
-              candidates,
-              taste,
-              limit: limit,
-              useTaste: useTaste,
+          ? widget.catalog!.mixShelves(
+              rankFreshHomeSongs(candidates, taste, useTaste: useTaste),
+              (song) => song,
+              limit ?? sources.length,
             )
           : rankHomeSongs(
               candidates,
@@ -267,24 +263,22 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
       limit: 12,
       exclude: suggestions.take(4).map((s) => s['ytid'].toString()).toSet(),
     );
-    final List<(String, Map)> artists = noRepeat
-        ? [
-            for (final (artist, song)
-                in feed?.artists ?? const <(MusicArtist, Map)>[])
-              (
-                artist.name,
-                {
-                  ...song,
-                  'homeArtistId': artist.id,
-                  if (artist.thumbnailUrl != null)
-                    'lowResImage': artist.thumbnailUrl,
-                },
-              ),
-          ]
-        : rankDiscoveryArtists(
-            makeShelf(17, limit: 35),
-            previous: _previousArtists,
-          );
+    final artistIds = <String>{};
+    final albums = (feed?.releases ?? const <MusicAlbum>[])
+        .where(
+          (album) =>
+              album.id.trim().isNotEmpty && album.title.trim().isNotEmpty,
+        )
+        .take(10)
+        .toList(growable: false);
+    final artists = [
+      for (final (artist, song)
+          in feed?.artists ?? const <(MusicArtist, Map)>[])
+        if (artist.id.trim().isNotEmpty &&
+            artist.name.trim().isNotEmpty &&
+            artistIds.add(artist.id))
+          (artist, song),
+    ].take(10).toList(growable: false);
     if (!fetching) {
       for (final (salt, section) in [(0, picks), (5, suggestions), (9, more)]) {
         _visible[salt] = section
@@ -292,10 +286,6 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
             .map((song) => song['ytid'].toString())
             .toSet();
       }
-      _visibleArtists = artists
-          .take(4)
-          .map((artist) => homeArtistKey(artist.$1))
-          .toSet();
     }
     final moreTitle = _category == HomeCategory.malayalam
         ? 'More Malayalam songs'
@@ -402,9 +392,9 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
           catalog: widget.catalog,
           onPlay: (i) => unawaited(_playMix(more, moreTitle, i)),
         ),
-        if (feed?.releases.isNotEmpty ?? false) ...[
+        if (albums.isNotEmpty) ...[
           const _Heading(title: 'Albums'),
-          _AlbumShelf(albums: feed!.releases),
+          _AlbumShelf(albums: albums),
         ],
         if (artists.isNotEmpty) ...[
           const _Heading(title: 'Artists'),
@@ -571,27 +561,31 @@ class _CoverSheen extends StatelessWidget {
 }
 
 class _Art extends StatelessWidget {
-  const _Art({required this.url, required this.width});
+  const _Art({required this.url, required this.width, this.fallback});
+  final Widget? fallback;
   final String? url;
   final int width;
 
   @override
   Widget build(BuildContext context) {
     final c = Theme.of(context).colorScheme;
-    final placeholder = ColoredBox(
-      color: c.secondaryContainer,
-      child: Center(
-        child: Icon(
-          Icons.graphic_eq_rounded,
-          color: c.onSecondaryContainer,
-          size: 40,
-        ),
-      ),
-    );
+    final placeholder =
+        fallback ??
+        ColoredBox(
+          color: c.secondaryContainer,
+          child: Center(
+            child: Icon(
+              Icons.graphic_eq_rounded,
+              color: c.onSecondaryContainer,
+              size: 40,
+            ),
+          ),
+        );
     if (url == null || !url!.startsWith('https://')) return placeholder;
     return CachedNetworkImage(
       imageUrl: url!,
       memCacheWidth: width,
+      maxWidthDiskCache: width,
       fit: BoxFit.cover,
       placeholder: (_, _) => const FridayArtworkShimmer(),
       errorWidget: (_, _, _) => placeholder,
@@ -743,12 +737,46 @@ class _AlbumShelf extends StatelessWidget {
   );
 }
 
-class _ArtistShelf extends StatelessWidget {
+class _ArtistShelf extends StatefulWidget {
   const _ArtistShelf({super.key, required this.artists});
-  final List<(String, Map)> artists;
+  final List<(MusicArtist, Map)> artists;
+
+  @override
+  State<_ArtistShelf> createState() => _ArtistShelfState();
+}
+
+class _ArtistShelfState extends State<_ArtistShelf> {
+  final _photos = <String, Future<String?>>{};
+
+  Future<String?> _photo(MusicArtist artist) async {
+    if (artist.thumbnailUrl?.startsWith('https://') ?? false) {
+      return artist.thumbnailUrl;
+    }
+    if (offlineMode.value) return null;
+    try {
+      final matches = await ytMusicClient.music
+          .searchArtists(artist.name)
+          .timeout(const Duration(seconds: 4));
+      return matches
+          .where((match) => match.id == artist.id)
+          .firstOrNull
+          ?.thumbnailUrl;
+    } on Object {
+      return null;
+    }
+  }
+
+  String _initials(String name) => name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((word) => word.isNotEmpty)
+      .take(2)
+      .map((word) => String.fromCharCode(word.runes.first).toUpperCase())
+      .join();
 
   @override
   Widget build(BuildContext context) {
+    final artists = widget.artists;
     if (artists.isEmpty) return const SizedBox.shrink();
     return SizedBox(
       height: 128,
@@ -758,7 +786,17 @@ class _ArtistShelf extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
           final (artist, song) = artists[index];
-          final id = song['homeArtistId']?.toString() ?? artist;
+          final id = artist.id;
+          final colors = Theme.of(context).colorScheme;
+          final fallback = ColoredBox(
+            color: colors.surfaceContainerHigh,
+            child: Center(
+              child: Text(
+                _initials(artist.name),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+          );
           return SizedBox(
             width: 98,
             child: InkWell(
@@ -766,7 +804,7 @@ class _ArtistShelf extends StatelessWidget {
               onTap: () => context.push(
                 NavigationManager.artistPath(context, id),
                 extra: {
-                  'title': artist,
+                  'title': artist.name,
                   'ytid': id,
                   'sourceSongId': song['ytid'],
                 },
@@ -776,15 +814,20 @@ class _ArtistShelf extends StatelessWidget {
                   ClipOval(
                     child: SizedBox.square(
                       dimension: 74,
-                      child: _Art(
-                        url: song['lowResImage']?.toString(),
-                        width: 160,
+                      child: FutureBuilder<String?>(
+                        key: ValueKey(id),
+                        future: _photos.putIfAbsent(id, () => _photo(artist)),
+                        builder: (_, snapshot) => _Art(
+                          url: snapshot.data,
+                          width: 160,
+                          fallback: fallback,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    artist,
+                    artist.name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,

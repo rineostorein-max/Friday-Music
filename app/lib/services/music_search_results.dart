@@ -361,17 +361,18 @@ class MusicSearchSession {
 
   /// Consume up to three consecutive provider pages per call. Never skip
   /// tracks when a provider page crosses the UI batch boundary.
-  Future<List<Map>> loadNext({int targetSize = 1}) async {
+  Future<List<Map>> loadNext({int targetSize = 1, int maxSize = 50}) async {
     if (!hasMore || _loading) return const [];
     _loading = true;
     final elapsed = Stopwatch()..start();
     final batch = _overflow;
     _overflow = [];
-    final batchLimit = targetSize.clamp(1, 50);
+    final deliveryLimit = maxSize.clamp(1, 50);
+    final batchLimit = targetSize.clamp(1, deliveryLimit);
     List<Map> deliver() {
-      if (batch.length > 50) {
-        _overflow = batch.sublist(50);
-        return batch.sublist(0, 50);
+      if (batch.length > deliveryLimit) {
+        _overflow = batch.sublist(deliveryLimit);
+        return batch.sublist(0, deliveryLimit);
       }
       return batch;
     }

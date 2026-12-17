@@ -25,6 +25,8 @@ class HomeSongCatalog extends ChangeNotifier {
     bool Function()? isOffline,
     this.ledger,
     this.songLimit,
+    this.initialBatchSize,
+    this.pageBatchSize,
   }) : _loadPage = loadPage ?? _fetchPage,
        _loadTrending = loadTrending ?? _fetchTrending,
        _loadBrowse = loadBrowse ?? (loadPage == null ? _fetchBrowse : null),
@@ -37,14 +39,30 @@ class HomeSongCatalog extends ChangeNotifier {
   final Future<DiscoverySongsPage> Function() _loadTrending;
   final HomeSeenLedger? ledger;
   final int? songLimit;
+  final int? initialBatchSize;
+  final int? pageBatchSize;
+  final _pending = <(Map, MusicAlbum?, List<MusicArtist>)>[];
+  final _albumSong = <String, Map>{};
+  Map<String, HomeCategory> _queryCategories = const {};
+  List<HomeCategory> _mixCategories = const [];
+
+  List<T> mixShelves<T>(
+    Iterable<T> candidates,
+    Map Function(T) songOf,
+    int limit,
+  ) => mixHomeCandidates(candidates, songOf, _mixCategories, limit);
+
   bool get _atSongLimit => songLimit != null && _songs.length >= songLimit!;
   bool get noRepeat => ledger != null;
   final _albums = <String, MusicAlbum>{};
   final _artists = <String, (MusicArtist, Map)>{};
-  List<MusicAlbum> get albums =>
-      _albums.values.take(12).toList(growable: false);
+  List<MusicAlbum> get albums => mixShelves(
+    _albums.values,
+    (album) => _albumSong[album.id] ?? const {},
+    10,
+  );
   List<(MusicArtist, Map)> get artists =>
-      _artists.values.take(9).toList(growable: false);
+      mixShelves(_artists.values, (artist) => artist.$2, 10);
   final bool Function() _isOffline;
   final _songs = <Map>[];
   final _ids = <String>{};
@@ -104,6 +122,7 @@ class HomeSongCatalog extends ChangeNotifier {
     final page = await ytMusicClient.music.searchDiscoverySongsPage(
       query,
       continuation: cursor,
+      maxTracks: null,
     );
     recordFridayMusicReachability();
     return page;
@@ -130,15 +149,22 @@ class HomeSongCatalog extends ChangeNotifier {
   bool get _hasQuery => _queryIndex < _queries.length;
   bool get hasMore =>
       !_atSongLimit &&
-      (_hasQuery || _deferredQueries.isNotEmpty || _failedQueries.isNotEmpty) &&
+      (_pending.isNotEmpty ||
+          _hasQuery ||
+          _deferredQueries.isNotEmpty ||
+          _failedQueries.isNotEmpty) &&
       !_isOffline();
 
   void reset(
     int edition, {
     HomeCategory category = HomeCategory.malayalam,
     List<String> preferredQueries = const [],
+    Map<String, HomeCategory> mixQueries = const {},
+    List<HomeCategory> mixCategories = const [],
   }) {
     _category = category;
+    _queryCategories = mixQueries;
+    _mixCategories = mixCategories;
     final seeds = category == HomeCategory.malayalam
         ? _seedQueries
         : category.queries;
@@ -149,6 +175,7 @@ class HomeSongCatalog extends ChangeNotifier {
     } else {
       final at = edition % seeds.length;
       final targets = <String>{
+        ...mixQueries.keys,
         ...preferredQueries.take(1),
         seeds[at],
         if (noRepeat && _loadBrowse != null && category.isLanguage)
@@ -170,6 +197,8 @@ class HomeSongCatalog extends ChangeNotifier {
     _songs.clear();
     _ids.clear();
     _albums.clear();
+    _albumSong.clear();
+    _pending.clear();
     _artists.clear();
     loading = false;
     retryRequired = false;
@@ -194,10 +223,14 @@ class HomeSongCatalog extends ChangeNotifier {
       if (id is String && id.isNotEmpty && _ids.add(id)) _songs.add(song);
     }
     for (final album in feed.releases) {
-      _albums[album.id] = album;
+      if (album.id.trim().isNotEmpty && album.title.trim().isNotEmpty) {
+        _albums[album.id] = album;
+      }
     }
     for (final entry in feed.artists) {
-      _artists[entry.$1.id] = entry;
+      if (entry.$1.id.trim().isNotEmpty && entry.$1.name.trim().isNotEmpty) {
+        _artists[entry.$1.id] = entry;
+      }
     }
   }
 
@@ -253,9 +286,10 @@ class HomeSongCatalog extends ChangeNotifier {
       taste,
       useTaste: _category != HomeCategory.trending,
     );
+    final mixed = mixShelves(ordered, (song) => song, ordered.length);
     _songs
       ..clear()
-      ..addAll(ordered);
+      ..addAll(mixed);
     notifyListeners();
   }
 
@@ -276,10 +310,13 @@ class HomeSongCatalog extends ChangeNotifier {
         // The resumed batch must page through each source rather than
         // deferring its continuation a second time.
         initial = false;
-      } else {
-        if (!retry) return;
+      } else if (retry) {
         _queries = _failedQueries.toList(growable: false);
         _failedQueries.clear();
+      } else if (_pending.isEmpty) {
+        return;
+      } else {
+        _queries = const [];
       }
       _queryIndex = 0;
       _cursor = null;
@@ -294,20 +331,68 @@ class HomeSongCatalog extends ChangeNotifier {
     // A single accepted song is not a full page. Most provider rows are
     // discarded by the language and music-only filters, so keep looking.
     final budget = noRepeat ? (initial ? 9 : 10) : (initial ? 4 : 3);
-    final target = noRepeat ? (initial ? 16 : 12) : 1;
+    final target = noRepeat
+        ? (initial ? initialBatchSize ?? 16 : pageBatchSize ?? 12)
+        : 1;
+    final bounded = initial ? initialBatchSize != null : pageBatchSize != null;
+    final mixedInitial = initial && bounded && _mixCategories.isNotEmpty;
+    final quota = [(target * .60).round(), (target * .25).round()];
+    quota.add(target - quota[0] - quota[1]);
+    final used = [0, 0, 0];
+    int drain({bool fill = false}) {
+      var count = 0;
+      final remaining = <(Map, MusicAlbum?, List<MusicArtist>)>[];
+      for (final row in _pending) {
+        final (song, album, artists) = row;
+        final source = song['homeSourceCategory'];
+        final preference = _mixCategories.indexWhere((c) => c.name == source);
+        final group = preference < 0
+            ? 2
+            : preference == 0
+            ? 0
+            : 1;
+        if (_atSongLimit) break;
+        if ((bounded && added + count >= target) ||
+            (mixedInitial && !fill && used[group] >= quota[group])) {
+          remaining.add(row);
+          continue;
+        }
+        if (_append([song]) == 0) continue;
+        count++;
+        used[group]++;
+        _addShelves(song, album, artists);
+      }
+      _pending
+        ..clear()
+        ..addAll(_atSongLimit ? const [] : remaining);
+      return count;
+    }
+
+    added += drain();
+    if (added > 0) notifyListeners();
     final batchAge = Stopwatch()..start();
     const timeBudget = Duration(seconds: 15);
     final retriedFromFirstPage = <String>{};
     // The first queries are independent. Start them together so a slow or
     // sparse search cannot block all later rows in the initial viewport.
     final primed = _primed;
-    if (initial && noRepeat && _category != HomeCategory.trending) {
+    if (initial &&
+        added < target &&
+        noRepeat &&
+        _category != HomeCategory.trending) {
       final queries = _queries.skip(_queryIndex);
       final first = [
         ...queries
             .where((q) => q != _browseQuery)
-            .take(_loadBrowse == null ? 3 : 2),
-        if (queries.contains(_browseQuery)) _browseQuery,
+            .take(
+              _queryCategories.isNotEmpty
+                  ? 4
+                  : _loadBrowse == null
+                  ? 3
+                  : 2,
+            ),
+        if (_queryCategories.isEmpty && queries.contains(_browseQuery))
+          _browseQuery,
       ];
       for (final query in first) {
         final cursor = _nextByQuery[query];
@@ -315,7 +400,11 @@ class HomeSongCatalog extends ChangeNotifier {
       }
     }
     try {
-      for (var i = 0; i < budget && _hasQuery && !_atSongLimit; i++) {
+      for (
+        var i = 0;
+        i < budget && _hasQuery && !_atSongLimit && added < target;
+        i++
+      ) {
         final remaining = timeBudget - batchAge.elapsed;
         if (i != 0 && remaining <= const Duration(milliseconds: 350)) break;
         final timeout = noRepeat && remaining < const Duration(seconds: 8)
@@ -390,6 +479,7 @@ class HomeSongCatalog extends ChangeNotifier {
           _advance();
         }
         final beforePage = added;
+        final sourceCategory = _queryCategories[query] ?? _category;
         for (final video in page.tracks) {
           if (_atSongLimit) break;
           final id = video.id.value;
@@ -399,7 +489,7 @@ class HomeSongCatalog extends ChangeNotifier {
           final providerType = page.trackTypes[id];
           if (!acceptsHomeVideo(
             video,
-            _category,
+            sourceCategory,
             album: album?.title,
             channels: channels,
             providerType: providerType,
@@ -423,19 +513,15 @@ class HomeSongCatalog extends ChangeNotifier {
               evidence: video.description,
               query: query,
             ),
-            _category,
+            sourceCategory,
           );
-          if (_append([song]) == 0) continue;
-          added++;
-          if (album != null && !(ledger?.albums.contains(album.id) ?? false)) {
-            _albums.putIfAbsent(album.id, () => album);
-          }
-          for (final artist in creditedArtists) {
-            if (!(ledger?.artists.contains(artist.id) ?? false)) {
-              _artists.putIfAbsent(artist.id, () => (artist, song));
-            }
-          }
+          _pending.add((
+            {...song, 'homeSourceCategory': sourceCategory.name},
+            album,
+            creditedArtists,
+          ));
         }
+        added += drain();
         if (added > beforePage && noRepeat) notifyListeners();
         // Let a batch cross the last search into saved continuation pages
         // without requiring a fresh swipe to cross that boundary.
@@ -448,6 +534,13 @@ class HomeSongCatalog extends ChangeNotifier {
           initial = false;
         }
         if (added >= target) break;
+      }
+      if (mixedInitial &&
+          added < target &&
+          !_disposed &&
+          generation == _generation &&
+          !_isOffline()) {
+        added += drain(fill: true);
       }
       if (noRepeat && !initial && added > 0) await publishShelves();
       if (generation == _generation) {
@@ -463,6 +556,23 @@ class HomeSongCatalog extends ChangeNotifier {
         loading = false;
         notifyListeners();
       }
+    }
+  }
+
+  void _addShelves(Map song, MusicAlbum? album, List<MusicArtist> artists) {
+    if (album != null &&
+        album.id.trim().isNotEmpty &&
+        album.title.trim().isNotEmpty &&
+        !(ledger?.albums.contains(album.id) ?? false)) {
+      _albums.putIfAbsent(album.id, () => album);
+      _albumSong.putIfAbsent(album.id, () => song);
+    }
+    for (final artist in artists) {
+      if (artist.id.trim().isEmpty ||
+          artist.name.trim().isEmpty ||
+          (ledger?.artists.contains(artist.id) ?? false))
+        continue;
+      _artists.putIfAbsent(artist.id, () => (artist, song));
     }
   }
 
@@ -489,6 +599,8 @@ class HomeSongCatalog extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    _primed.clear();
+    _pending.clear();
     super.dispose();
   }
 }

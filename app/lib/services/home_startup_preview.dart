@@ -143,6 +143,8 @@ Future<bool> stageHomeStartupBatch(
   Iterable<Map> candidates, {
   required EchoDiscoveryFeed? current,
   required Set<String> exclude,
+  List<MusicAlbum> releases = const [],
+  List<(MusicArtist, Map)> artists = const [],
 }) async {
   if (!Hive.isBoxOpen('cache')) return false;
   final box = Hive.box('cache');
@@ -166,7 +168,15 @@ Future<bool> stageHomeStartupBatch(
       'current': slots['current']
     else if (current != null)
       'current': encodeHomePreview(current),
-    'next': {'songs': songs},
+    'next': encodeHomePreview(
+      EchoDiscoveryFeed(
+        releases,
+        songs,
+        artists: artists,
+        category: category,
+        taste: const HomeTaste(),
+      ),
+    ),
   });
   return true;
 }
@@ -185,11 +195,11 @@ Map<String, Object> encodeHomePreview(EchoDiscoveryFeed feed) => {
       .map(_safeTrack)
       .toList(),
   'albums': [
-    for (final album in feed.releases.take(12))
+    for (final album in feed.releases.take(10))
       [album.id, album.title, album.thumbnailUrl, album.type.name, album.year],
   ],
   'artists': [
-    for (final (artist, song) in feed.artists.take(9))
+    for (final (artist, song) in feed.artists.take(10))
       if (isCleanMusicMap(song))
         [artist.id, artist.name, artist.thumbnailUrl, _safeTrack(song)],
   ],
@@ -206,6 +216,7 @@ const _trackFields = {
   'category',
   'homeLanguage',
   'homeMood',
+  'homeSourceCategory',
   'image',
   'lowResImage',
   'highResImage',
@@ -251,7 +262,7 @@ EchoDiscoveryFeed? decodeHomePreview(
   if (songs.isEmpty) return null;
   return EchoDiscoveryFeed(
     [
-      for (final row in _list(value['albums']).whereType<List>().take(12))
+      for (final row in _list(value['albums']).whereType<List>().take(10))
         if (row case [
           final String id,
           final String title,
@@ -272,7 +283,7 @@ EchoDiscoveryFeed? decodeHomePreview(
     ],
     songs,
     artists: [
-      for (final row in _list(value['artists']).whereType<List>().take(9))
+      for (final row in _list(value['artists']).whereType<List>().take(10))
         if (row case [
           final String id,
           final String name,

@@ -70,6 +70,30 @@ Map<String, Object?> searchRow(String id, String title) => {
 
 void main() {
   test(
+    'initial 50 and next 28 retain provider overflow without a total cap',
+    () async {
+      final catalog = HomeSongCatalog(
+        ledger: HomeSeenLedger(),
+        isOffline: () => false,
+        initialBatchSize: 50,
+        pageBatchSize: 28,
+        loadPage: (_, __) async => DiscoverySongsPage([
+          for (var i = 0; i < 100; i++)
+            songFixture(i.toString().padLeft(11, '0'), 'Malayalam Track $i'),
+        ]),
+      )..reset(0);
+      addTearDown(catalog.dispose);
+      await catalog.loadNext(initial: true);
+      expect(catalog.length, 50);
+      await catalog.loadNext();
+      expect(catalog.length, 78);
+      await catalog.loadNext();
+      expect(catalog.length, 100);
+      expect(catalog.songs.map((song) => song['ytid']).toSet(), hasLength(100));
+    },
+  );
+
+  test(
     'capped Home rejects extra results and stops requesting pages',
     () async {
       var requests = 0;
