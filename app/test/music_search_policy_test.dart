@@ -348,7 +348,7 @@ void main() {
   );
 
   testWidgets(
-    'scroll past the first 15 tracks and append a provider continuation',
+    'rap results reject unrelated rows and append a provider continuation',
     (tester) async {
       final storage = await tester.runAsync(() async {
         final dir = await Directory.systemTemp.createTemp(
@@ -384,9 +384,14 @@ void main() {
               cursors.add(cursor);
               return cursor == null
                   ? MusicSearchPage([
+                      {...track(0), 'title': 'Unrelated Ballad'},
                       for (var i = 1; i <= 25; i++) track(i),
                     ], cursor: 'next')
-                  : MusicSearchPage([track(25), track(26)]);
+                  : MusicSearchPage([
+                      track(25),
+                      {...track(27), 'title': 'Unrelated Jazz'},
+                      track(26),
+                    ]);
             },
           ),
         ),
@@ -403,6 +408,8 @@ void main() {
         await box.flush();
       });
       await tester.pumpAndSettle();
+      expect(find.text('Rap 1'), findsOneWidget);
+      expect(find.text('Unrelated Ballad'), findsNothing);
       final scrollView = find
           .descendant(
             of: find.byKey(const ValueKey('music-search-scroll')),
@@ -428,6 +435,7 @@ void main() {
         scrollable: scrollView,
       );
       expect(find.text('Rap 26'), findsOneWidget);
+      expect(find.text('Unrelated Jazz'), findsNothing);
       expect(find.text('Rap 25'), findsOneWidget);
       expect(cursors.take(2), [null, 'next']);
       await tester.pumpWidget(const SizedBox.shrink());

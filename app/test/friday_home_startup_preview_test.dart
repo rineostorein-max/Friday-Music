@@ -126,6 +126,22 @@ void main() {
       ),
       isTrue,
     );
+    expect(
+      readFreshStagedHomeBatch(
+        testCategory,
+        taste,
+        exclude: const {'trackid0000'},
+      )?.songs.length,
+      homeStartupBatchSize,
+    );
+    expect(
+      readFreshStagedHomeBatch(
+        testCategory,
+        taste,
+        exclude: const {'trackid0001'},
+      ),
+      isNull,
+    );
     await Hive.close();
     await Hive.openBox('cache');
     final current = openHomeStartupSession(

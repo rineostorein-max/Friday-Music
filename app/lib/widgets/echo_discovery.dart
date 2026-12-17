@@ -32,6 +32,7 @@ class EchoDiscovery extends StatefulWidget {
     this.activeSong,
     this.playing = false,
     this.catalog,
+    this.allowPagination = true,
     this.startupPreview,
     this.category = HomeCategory.malayalam,
     this.onCategoryChanged,
@@ -42,6 +43,7 @@ class EchoDiscovery extends StatefulWidget {
   final String? activeSong;
   final bool playing;
   final HomeSongCatalog? catalog;
+  final bool allowPagination;
   final EchoDiscoveryFeed? startupPreview;
   final HomeCategory category;
   final ValueChanged<HomeCategory>? onCategoryChanged;
@@ -310,7 +312,8 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
                   : 'No songs found for ${_category.label}',
             ),
             TextButton(
-              onPressed: widget.catalog?.hasMore == true
+              onPressed:
+                  widget.allowPagination && widget.catalog?.hasMore == true
                   ? () => unawaited(widget.catalog!.loadNext(retry: true))
                   : widget.onRefresh,
               child: const Text('Try again'),
@@ -379,7 +382,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
           songs: suggestions,
           activeSong: widget.activeSong,
           playing: widget.playing,
-          catalog: widget.catalog,
+          catalog: widget.allowPagination ? widget.catalog : null,
           onPlay: (i) => unawaited(_playMix(suggestions, 'Quick picks', i)),
         ),
         _Heading(
@@ -396,7 +399,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
           songs: more,
           activeSong: widget.activeSong,
           playing: widget.playing,
-          catalog: widget.catalog,
+          catalog: widget.allowPagination ? widget.catalog : null,
           onPlay: (i) => unawaited(_playMix(more, moreTitle, i)),
         ),
         if (albums.isNotEmpty) ...[

@@ -69,10 +69,12 @@ class SongCatalogSliver extends StatelessWidget {
     required this.activeSong,
     required this.playing,
     this.placeholderSongs = const [],
+    this.allowPagination = true,
   });
 
   final HomeSongCatalog catalog;
   final List<Map> placeholderSongs;
+  final bool allowPagination;
   final String? activeSong;
   final bool playing;
 
@@ -112,7 +114,8 @@ class SongCatalogSliver extends StatelessWidget {
               );
             },
           ),
-          SliverToBoxAdapter(child: CatalogLoadStatus(catalog: catalog)),
+          if (allowPagination)
+            SliverToBoxAdapter(child: CatalogLoadStatus(catalog: catalog)),
         ],
       );
     },

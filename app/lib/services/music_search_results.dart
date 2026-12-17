@@ -1,5 +1,6 @@
 import 'package:musify/services/artist_service.dart' show ytMusicClient;
 import 'package:musify/services/auto_offline_monitor.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/music_search_policy.dart';
 import 'package:musify/services/personalized_song_ranking.dart';
@@ -60,22 +61,17 @@ Future<MusicSearchPage> fetchMusicSearchPage(
     }
     final formattedTitle = formatSongTitle(track.title);
     songs.add(
-      tagCatalogTaste(
-        {
-          ...returnSongLayout(0, track),
-          'artist': track.author,
-          'title': formattedTitle.isEmpty ? track.title : formattedTitle,
-          'catalogTitle': track.title,
-          'catalogCredits': track.description,
-          if (channels.isNotEmpty) 'catalogChannels': channels,
-          if (providerType != null) 'catalogType': providerType,
-          if (album != null) 'movie': album,
-          'searchEvidence':
-              '${track.title} ${track.author} ${track.description}',
-        },
-        evidence: track.description,
-        query: query,
-      ),
+      tagCatalogTaste({
+        ...returnSongLayout(0, track),
+        'artist': track.author,
+        'title': formattedTitle.isEmpty ? track.title : formattedTitle,
+        'catalogTitle': track.title,
+        'catalogCredits': track.description,
+        if (channels.isNotEmpty) 'catalogChannels': channels,
+        if (providerType != null) 'catalogType': providerType,
+        if (album != null) 'movie': album,
+        'searchEvidence': '${track.title} ${track.author} ${track.description}',
+      }, evidence: track.description),
     );
   }
   // Keep the provider's relative order within each priority tier.
@@ -142,6 +138,21 @@ const _nonAnchorWords = {
   'workout',
   'chill',
   'lofi',
+  'melodic',
+  'ballad',
+  'heartbreak',
+  'kuthu',
+  'lo',
+  'fi',
+  'islamic',
+  'mappila',
+  'mappilapattu',
+  'nasheed',
+  'nasheeds',
+  'മാപ്പിളപ്പാട്ട്',
+  'മാപ്പിള',
+  'ഇസ്ലാമിക്',
+  'മെലഡി',
   'മലയാളം',
   'പാട്ട്',
   'പാട്ടുകൾ',
@@ -186,17 +197,25 @@ class _MusicSearchIntent {
   final List<HomeCategory> languages;
   final Set<String> anchors;
 
+  late final FridayTastePair? pair = parseFridayTastePair(original);
+
   bool get trending => _trend.hasMatch(lower);
   late final List<String> moods = _mood.keys
       .where((key) => _mood[key]!.hasMatch(lower))
       .toList(growable: false);
 
   List<String> get queries {
-    final language = languages.length == 1 ? languages.single.label : '';
+    final language =
+        pair?.primaryLanguage.label ??
+        (languages.length == 1 ? languages.single.label : '');
     final broadIntent =
         anchors.isEmpty &&
         (language.isNotEmpty || moods.isNotEmpty || trending);
-    final topic = [if (language.isNotEmpty) language, ...moods].join(' ');
+    final topic = [
+      if (language.isNotEmpty) language,
+      if (pair?.style == HomeCategory.islamic) 'Mappila Islamic',
+      ...moods,
+    ].join(' ');
     final candidates = <String>{
       original,
       '$original official audio',
@@ -217,104 +236,63 @@ class _MusicSearchIntent {
   }
 
   bool accepts(Map song, {required bool refinement}) {
-    final evidence = [
-      song['title'],
+    final identity = [
+      song['catalogTitle'] ?? song['title'],
       song['artist'],
       song['movie'],
+    ].whereType<String>().join(' ');
+    final evidence = [
+      identity,
       song['searchEvidence'],
+      song['catalogCredits'],
+      song['genre'],
     ].whereType<String>().join(' ');
-    final explicitLanguage = languages.length == 1 ? languages.single : null;
+    final actual = fridayPairFromTrack(song);
+    final explicitLanguage =
+        pair?.primaryLanguage ??
+        (languages.length == 1 ? languages.single : null);
     if (explicitLanguage != null) {
-      final matched = homeHasLanguage(explicitLanguage, evidence);
-      final conflicting = HomeCategory.values.any(
-        (category) =>
-            category != explicitLanguage &&
-            category.isLanguage &&
-            homeHasLanguage(category, evidence),
-      );
-      // First-party ranked results may omit language metadata. Do not drop a
-      // literal match for missing evidence, but reject a positively different
-      // language. Supplemental searches require positive relevance evidence.
-      if (!matched && (refinement || conflicting)) return false;
+      final matches = actual == null
+          ? homeHasLanguage(explicitLanguage, identity)
+          : actual.primaryLanguage == explicitLanguage;
+      final conflict =
+          actual != null && actual.primaryLanguage != explicitLanguage ||
+          HomeCategory.values.any(
+            (category) =>
+                category != explicitLanguage &&
+                category.isLanguage &&
+                homeHasLanguage(category, identity),
+          );
+      // A language-only/genre browse needs evidence even on page one. Allow
+      // missing language only for a literal title/artist search, never a
+      // confirmed mismatch or an alternate provider query.
+      if (!matches && (anchors.isEmpty || refinement || conflict)) return false;
     }
-    if (refinement &&
-        moods.isNotEmpty &&
-        !moods.any((key) => _mood[key]!.hasMatch(evidence.toLowerCase()))) {
+    if (pair?.style == HomeCategory.islamic &&
+        actual?.style != HomeCategory.islamic) {
       return false;
     }
-    if (!refinement || anchors.isEmpty) return true;
-    // An exact track or artist search is not permission to add unrelated
-    // popular tracks. Refined results must match a word from the actual query.
-    return _tokens(evidence).any(anchors.contains);
-  }
-}
-
-// Only expand a specific song into recommendations when a strong title match
-// actually has a recognized genre. An unclassified title never becomes a
-// global feed just because its result list is short.
-class _RelatedSearch {
-  _RelatedSearch(this.genre, this.language, this.artist);
-
-  final String genre;
-  final HomeCategory? language;
-  final String artist;
-
-  static _RelatedSearch? infer(Map song, _MusicSearchIntent intent) {
-    final title = song['title']?.toString() ?? '';
-    final titleTokens = _anchors(title);
-    if (intent.anchors.isEmpty ||
-        !intent.anchors.every(titleTokens.contains) ||
-        (intent.anchors.length == 1 && intent.anchors.single.length < 5)) {
-      return null;
-    }
-    final artist = (song['artist']?.toString() ?? '')
-        .replaceFirst(RegExp(r'\s*-\s*topic$', caseSensitive: false), '')
-        .trim();
-    final context = '$title $artist ${song['searchEvidence'] ?? ''}';
-    final genres = _mood.keys
-        .where((genre) => _mood[genre]!.hasMatch(context.toLowerCase()))
-        .toList();
-    if (genres.isEmpty && homeSongMoods(song).contains('hipHop')) {
-      genres.add('rap');
-    }
-    if (genres.length != 1) return null;
-    if (intent.moods.isNotEmpty && !intent.moods.contains(genres.single)) {
-      return null;
-    }
-    final languages = HomeCategory.values
-        .where((category) => homeHasLanguage(category, context))
-        .toList();
-    final language = intent.languages.length == 1
-        ? intent.languages.single
-        : languages.length == 1
-        ? languages.single
-        : null;
-    return _RelatedSearch(genres.single, language, artist);
-  }
-
-  Iterable<String> get queries {
-    final topic = '${language?.label ?? ''} $genre'.trim();
-    return [
-      if (artist.isNotEmpty) '$topic $artist songs',
-      if (language != null) '$topic songs by similar artists',
-    ];
-  }
-
-  bool accepts(Map track) {
-    final context = [
-      track['title'],
-      track['artist'],
-      track['movie'],
-      track['searchEvidence'],
-    ].whereType<String>().join(' ');
-    if (language != null && !homeHasLanguage(language!, context)) return false;
-    if (language == null &&
-        homeArtistKey(artist) !=
-            homeArtistKey(track['artist']?.toString() ?? '')) {
+    if (moods.isNotEmpty &&
+        !moods.every((key) {
+          if (key == 'rap') {
+            return actual?.style == HomeCategory.hipHop ||
+                _mood[key]!.hasMatch(evidence.toLowerCase()) ||
+                homeSongMoods({'title': identity, 'genre': song['genre']})
+                    .contains('hipHop');
+          }
+          return _mood[key]!.hasMatch(evidence.toLowerCase());
+        })) {
       return false;
     }
-    return _mood[genre]!.hasMatch(context.toLowerCase()) ||
-        (genre == 'rap' && homeSongMoods(track).contains('hipHop'));
+    if (anchors.isEmpty) return true;
+    // Keep named searches tied to their track, album or artist, not keyword
+    // stuffing in a description. Prefixes support partially typed names.
+    final words = _tokens(identity).toSet();
+    return anchors.every(
+      (anchor) =>
+          words.contains(anchor) ||
+          (anchor.length >= 3 && words.any((word) => word.startsWith(anchor))),
+    );
   }
 }
 
@@ -347,8 +325,6 @@ class MusicSearchSession {
   final bool refinements;
   final SearchTasteProfile profile;
   late final List<String> _queries;
-  final _relatedQueries = <String>{};
-  _RelatedSearch? _related;
   final _ids = <String>{};
   final _cursors = <String>{};
   List<Map> _overflow = [];
@@ -401,26 +377,6 @@ class MusicSearchSession {
         }
         if (_closed) return const [];
         final refinement = _queryIndex != 0;
-        if (!refinement && refinements && _related == null) {
-          for (final song in page.songs.take(6)) {
-            final related = _RelatedSearch.infer(song, _intent);
-            if (related == null) continue;
-            _related = related;
-            final newQueries = related.queries
-                .where(
-                  (candidate) =>
-                      !_queries.contains(candidate) &&
-                      !isBlockedVocalSearch(candidate),
-                )
-                .toList();
-            _relatedQueries.addAll(newQueries);
-            // The real exact-search cursor still wins. Once exhausted, a
-            // matched song's own genre is more useful than repeated synonyms.
-            _queries.insertAll(_queryIndex + 1, newQueries);
-            break;
-          }
-        }
-        final related = _relatedQueries.contains(query) ? _related : null;
         final next = page.cursor;
         if (next == null || next.isEmpty || !_cursors.add(next)) {
           _queryIndex++;
@@ -433,8 +389,7 @@ class MusicSearchSession {
           for (final song in page.songs)
             if (song['ytid'] case final String id)
               if (id.isNotEmpty &&
-                  (related?.accepts(song) ??
-                      _intent.accepts(song, refinement: refinement)) &&
+                  _intent.accepts(song, refinement: refinement) &&
                   (!refinement || !profile.alreadyKnown(song)) &&
                   _ids.add(id))
                 song,
@@ -444,8 +399,7 @@ class MusicSearchSession {
             for (final song in profile.order(added, query: _intent.original))
               Map.of(song)..remove('searchEvidence'),
           ]);
-          // Preserve the exact-results boundary: a short last exact page
-          // should not wait for fallback / related queries to complete.
+          // Return a short last exact page before trying query refinements.
           if (_cursor == null) break;
         }
       }

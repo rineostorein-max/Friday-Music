@@ -146,31 +146,70 @@ void main() {
     },
   );
 
+  test('exact track search does not append merely related rap songs', () async {
+    final session = MusicSearchSession('The Wild Theme', (query, _) async {
+      if (query == 'The Wild Theme') {
+        return MusicSearchPage([
+          song('one', 'The Wild Theme', evidence: 'Malayalam rap'),
+          song('two', 'Fresh Malayalam Rap'),
+        ]);
+      }
+      return MusicSearchPage([song('three', 'Another Malayalam Rap')]);
+    });
+    expect((await session.loadNext()).single['ytid'], 'one');
+    expect(await session.loadNext(), isEmpty);
+    expect(await session.loadNext(), isEmpty);
+    expect(session.hasMore, isFalse);
+  });
+
   test(
-    'recognizes an exact rap track and suggests only related tracks',
+    'Rap results require independent evidence starting with page one',
     () async {
-      final calls = <String>[];
-      final session = MusicSearchSession('The Wild Theme', (query, _) async {
-        calls.add(query);
-        if (query == 'The Wild Theme') {
-          return MusicSearchPage([
-            song('one', 'The Wild Theme', evidence: 'Malayalam rap'),
-          ]);
-        }
-        if (query.startsWith('Malayalam rap')) {
-          return MusicSearchPage([
-            song('two', 'Fresh Malayalam Rap'),
-            song('three', 'Tamil Rap'),
-            song('four', 'Malayalam Ballad'),
-          ]);
-        }
-        return const MusicSearchPage([]);
-      });
-      expect((await session.loadNext()).single['ytid'], 'one');
-      expect((await session.loadNext()).single['ytid'], 'two');
-      expect(calls.any((query) => query.startsWith('Malayalam rap')), isTrue);
+      final session = MusicSearchSession('rap song', (_, cursor) async {
+        return cursor == null
+            ? MusicSearchPage([
+                {...song('unrelated', 'Love Ballad'), 'homeMood': 'hipHop'},
+                song('a', 'Real Hip-Hop'),
+                song('b', 'Official Track', evidence: 'Malayalam rap'),
+              ], cursor: 'next')
+            : MusicSearchPage([
+                song('also-unrelated', 'Jazz Session'),
+                song('c', 'Actual Rap'),
+              ]);
+      }, refinements: false);
+      expect((await session.loadNext()).map((row) => row['ytid']), ['a', 'b']);
+      expect((await session.loadNext()).map((row) => row['ytid']), ['c']);
+      expect(session.hasMore, isFalse);
     },
   );
+
+  test('Arabic Malayalam is locked to Malayalam Islamic on page one', () async {
+    final session = MusicSearchSession('Arabic Malayalam songs', (_, _) async {
+      return MusicSearchPage([
+        song('a', 'Mappila Paattu'),
+        song('b', 'Arabic Nasheed'),
+        song('c', 'Malayalam Ballad'),
+      ]);
+    }, refinements: false);
+    expect((await session.loadNext()).single['ytid'], 'a');
+  });
+
+  test('first results do not wait for a provider continuation', () async {
+    final calls = <String?>[];
+    final pending = Completer<MusicSearchPage>();
+    final session = MusicSearchSession('rap', (_, cursor) async {
+      calls.add(cursor);
+      if (cursor == null) {
+        return MusicSearchPage([song('a', 'A rap track')], cursor: 'later');
+      }
+      return pending.future;
+    }, refinements: false);
+    expect((await session.loadNext()).single['ytid'], 'a');
+    expect(calls, [null]);
+    final next = session.loadNext();
+    pending.complete(MusicSearchPage([song('b', 'Another Rap Track')]));
+    expect((await next).single['ytid'], 'b');
+  });
 
   test(
     'cancels obsolete response and coalesces concurrent pagination',

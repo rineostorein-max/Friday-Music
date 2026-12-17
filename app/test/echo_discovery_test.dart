@@ -302,6 +302,35 @@ void main() {
     },
   );
 
+  testWidgets('bounded Home does not expose a Load more button', (
+    tester,
+  ) async {
+    final catalog = HomeSongCatalog(
+      ledger: HomeSeenLedger(),
+      songLimit: 50,
+      isOffline: () => false,
+    )..reset(0);
+    expect(catalog.hasMore, isTrue);
+    Widget page({required bool paginate}) => MaterialApp(
+      home: CustomScrollView(
+        slivers: [
+          SongCatalogSliver(
+            catalog: catalog,
+            activeSong: null,
+            playing: false,
+            allowPagination: paginate,
+          ),
+        ],
+      ),
+    );
+    await tester.pumpWidget(page(paginate: false));
+    expect(find.text('Load more songs'), findsNothing);
+    await tester.pumpWidget(page(paginate: true));
+    expect(find.text('Load more songs'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    catalog.dispose();
+  });
+
   testWidgets('Home paints the startup snapshot before a delayed live page', (
     tester,
   ) async {

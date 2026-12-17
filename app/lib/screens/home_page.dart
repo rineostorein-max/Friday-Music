@@ -66,39 +66,17 @@ class _HomePageState extends State<HomePage> {
   String? _lastSuccessfulProfile;
   HomeCategory _category = HomeCategory.malayalam;
   bool _explicitCategory = false;
-  late final HomeSongCatalog _catalog;
+  late HomeSongCatalog _catalog;
+  HomeSongCatalog? _refreshCatalog;
+  late final HomeSeenLedger _ledger = HomeSeenLedger.open();
   final _homeScroll = ScrollController();
-  int _autoPagesRemaining = 2;
-  bool _autoPageScheduled = false;
-  double _catalogStart = 0;
 
-  void _queueNextVisiblePage() {
-    if (_autoPageScheduled || _autoPagesRemaining == 0) return;
-    _autoPageScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _autoPageScheduled = false;
-      if (!mounted ||
-          _refreshing ||
-          !_homeScroll.hasClients ||
-          !_homeScroll.position.hasContentDimensions ||
-          _catalog.loading ||
-          !_catalog.hasMore ||
-          _catalog.retryRequired) {
-        return;
-      }
-      final nearEnd = _atPrefetchThreshold(_homeScroll.position);
-      if (!nearEnd && _catalog.length >= 12) return;
-      if (_autoPagesRemaining <= 0) return;
-      _autoPagesRemaining--;
-      unawaited(_catalog.loadNext());
-    });
-  }
-
-  bool _atPrefetchThreshold(ScrollMetrics metrics) {
-    final catalogScroll = metrics.maxScrollExtent - _catalogStart;
-    return catalogScroll > 0 &&
-        metrics.pixels >= _catalogStart + catalogScroll * .67;
-  }
+  HomeSongCatalog _newCatalog() => HomeSongCatalog(
+    ledger: _ledger,
+    songLimit: homeStartupBatchSize,
+    initialBatchSize: homeStartupBatchSize,
+    pageBatchSize: homeStartupBatchSize,
+  );
 
   late final _playing = audioHandler.playbackState
       .map((state) => state.playing)
@@ -146,52 +124,58 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  Future<EchoDiscoveryFeed> _loadDiscovery() async {
-    final edition = _discoveryEdition;
+  Future<EchoDiscoveryFeed> _loadDiscovery(
+    HomeSongCatalog catalog,
+    int edition,
+  ) async {
     final category = _category;
-    final profile = _profile;
-    _autoPagesRemaining = 2;
-    _resetCatalog(_catalog, edition, category);
-    await _catalog.loadNext(initial: true);
-    if (!mounted || edition != _discoveryEdition) {
+    final taste = _listeningTaste();
+    _resetCatalog(catalog, edition, category);
+    await catalog.loadNext(initial: true);
+    if (!mounted ||
+        (edition != _discoveryEdition &&
+            !identical(catalog, _refreshCatalog))) {
       return EchoDiscoveryFeed(const [], const [], category: category);
     }
-    final taste = _listeningTaste();
-    if (!_homeScroll.hasClients || _homeScroll.offset <= 0) {
-      _catalog.rankInitialSongs(taste);
-    }
-    final result = EchoDiscoveryFeed(
-      _catalog.albums,
-      _catalog.songs.toList(growable: false),
-      artists: _catalog.artists,
+    catalog.rankInitialSongs(taste);
+    return EchoDiscoveryFeed(
+      catalog.albums,
+      catalog.songs.toList(growable: false),
+      artists: catalog.artists,
       category: category,
       taste: taste,
     );
-    if (result.songs.isEmpty &&
-        _lastSuccessfulDiscovery?.category == category &&
-        _lastSuccessfulProfile == profile) {
-      // A temporary outage does not erase working playback shortcuts while
-      // the catalog can retry. Never republish those IDs as fresh results.
-      return _lastSuccessfulDiscovery!;
-    }
-    if (result.songs.isNotEmpty) {
-      _lastSuccessfulDiscovery = result;
-      _lastSuccessfulProfile = profile;
-      _startupPreview = null;
-      unawaited(
-        saveHomeStartupPreview(result, profile: profile).catchError((
-          Object error,
-        ) {
-          logger.log('Unable to cache Home preview', error: error);
-        }),
-      );
-    }
-    // Disk persistence must not delay the first visible live batch.
+  }
+
+  void _rememberDiscovery(EchoDiscoveryFeed result, HomeSongCatalog catalog) {
+    if (result.songs.isEmpty) return;
+    _lastSuccessfulDiscovery = result;
+    _lastSuccessfulProfile = _profile;
+    _startupPreview = null;
     unawaited(
-      _catalog.publishShelves().catchError((Object error) {
+      saveHomeStartupPreview(result, profile: _profile).catchError((
+        Object error,
+      ) {
+        logger.log('Unable to cache Home preview', error: error);
+      }),
+    );
+    unawaited(
+      catalog.publishShelves().catchError((Object error) {
         logger.log('Unable to persist Home discovery IDs', error: error);
       }),
     );
+  }
+
+  Future<EchoDiscoveryFeed> _loadInitialDiscovery() async {
+    final catalog = _catalog;
+    final edition = _discoveryEdition;
+    final result = await _loadDiscovery(catalog, edition);
+    if (!mounted ||
+        _discoveryEdition != edition ||
+        !identical(catalog, _catalog))
+      return result;
+    if (result.songs.isNotEmpty) _rememberDiscovery(result, catalog);
+    if (!_refreshing) _scheduleNextBatch();
     return result;
   }
 
@@ -279,28 +263,67 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _refreshHome() async {
-    if (_refreshing) return;
-    setState(() {
-      _refreshing = true;
-      _startupPreview = null;
-      if (!_explicitCategory) _readPairs();
-      _discoveryEdition++;
-      _discoveryFuture = _loadDiscovery();
-    });
-    _scheduleNextBatch();
-    final edition = _discoveryEdition;
+    if (_refreshing || offlineMode.value) return;
+    _nextBatchTimer?.cancel();
+    _backgroundCatalog?.dispose();
+    _backgroundCatalog = null;
+    final nextEdition = _discoveryEdition + 1;
+    final visible = homeStartupTrackIds(
+      _catalog.length > 0 ? _catalog.songs : _startupPreview?.songs ?? const [],
+    );
+    final staged = readFreshStagedHomeBatch(
+      _category,
+      _listeningTaste(),
+      exclude: {..._ledger.songs, ...visible},
+      profile: _profile,
+    );
+    _ledger.songs.addAll(visible);
+    final candidate = _newCatalog();
+    _refreshCatalog = candidate;
+    setState(() => _refreshing = true);
     try {
-      await _discoveryFuture;
+      final EchoDiscoveryFeed result;
+      if (staged != null) {
+        _resetCatalog(candidate, nextEdition, _category);
+        candidate.seedStartup(staged);
+        result = staged;
+      } else {
+        result = await _loadDiscovery(candidate, nextEdition);
+      }
+      if (!mounted || !identical(_refreshCatalog, candidate)) return;
+      if (result.songs.isEmpty) return;
+      final old = _catalog;
+      setState(() {
+        _refreshCatalog = null;
+        _catalog = candidate;
+        _discoveryEdition = nextEdition;
+        _rememberDiscovery(result, candidate);
+        _discoveryFuture = Future.value(result);
+        _refreshing = false;
+      });
+      old.dispose();
     } finally {
-      if (mounted && edition == _discoveryEdition) {
-        setState(() => _refreshing = false);
-        _queueNextVisiblePage();
+      if (identical(_refreshCatalog, candidate)) {
+        _refreshCatalog = null;
+        candidate.dispose();
+        if (mounted) setState(() => _refreshing = false);
+      }
+      if (mounted &&
+          !_refreshing &&
+          _discoveryEdition == nextEdition &&
+          identical(_catalog, candidate)) {
+        _scheduleNextBatch();
       }
     }
   }
 
   void _selectCategory(HomeCategory category) {
     if (_explicitCategory && _category == category) return;
+    _refreshCatalog?.dispose();
+    _refreshCatalog = null;
+    _nextBatchTimer?.cancel();
+    _backgroundCatalog?.dispose();
+    _backgroundCatalog = null;
     _explicitCategory = true;
     _pairs = const [];
     setState(() {
@@ -308,9 +331,8 @@ class _HomePageState extends State<HomePage> {
       _startupPreview = readHomeStartupPreview(category, _listeningTaste());
       _refreshing = false;
       _discoveryEdition++;
-      _discoveryFuture = _loadDiscovery();
+      _discoveryFuture = _loadInitialDiscovery();
     });
-    _scheduleNextBatch();
   }
 
   @override
@@ -327,13 +349,9 @@ class _HomePageState extends State<HomePage> {
     );
     _startupPreview =
         cached ?? readHomeStartupPreview(_category, taste, profile: _profile);
-    _catalog = HomeSongCatalog(
-      ledger: HomeSeenLedger.open(),
-      initialBatchSize: homeStartupBatchSize,
-      pageBatchSize: 28,
-    )..addListener(_queueNextVisiblePage);
+    _catalog = _newCatalog();
     if (cached == null || cached.songs.length < homeStartupBatchSize) {
-      _discoveryFuture = _loadDiscovery();
+      _discoveryFuture = _loadInitialDiscovery();
     } else {
       _resetCatalog(_catalog, _discoveryEdition, _category);
       _catalog.seedStartup(cached);
@@ -345,8 +363,8 @@ class _HomePageState extends State<HomePage> {
           logger.log('Unable to persist Home discovery IDs', error: error);
         }),
       );
+      _scheduleNextBatch();
     }
-    _scheduleNextBatch();
   }
 
   Future<void> _warmStartupMetadata(bool Function() stillWaiting) async {
@@ -377,7 +395,8 @@ class _HomePageState extends State<HomePage> {
     _nextBatchTimer?.cancel();
     _backgroundCatalog?.dispose();
     _backgroundCatalog = null;
-    _catalog.removeListener(_queueNextVisiblePage);
+    _refreshCatalog?.dispose();
+    _refreshCatalog = null;
     _catalog.dispose();
     _homeScroll.dispose();
     super.dispose();
@@ -418,115 +437,95 @@ class _HomePageState extends State<HomePage> {
 
   Widget _buildFeed(String? activeSong, bool playing) => RefreshIndicator(
     onRefresh: _refreshHome,
-    child: NotificationListener<ScrollNotification>(
-      onNotification: (notification) {
-        if (notification.depth == 0 &&
-            notification.metrics.axis == Axis.vertical &&
-            _atPrefetchThreshold(notification.metrics) &&
-            ((notification is ScrollUpdateNotification &&
-                    (notification.scrollDelta ?? 0) > 0) ||
-                (notification is OverscrollNotification &&
-                    notification.overscroll > 0))) {
-          // A user scroll renews the bounded prefetch allowance. A completed
-          // request can keep filling a short viewport without another swipe.
-          _autoPagesRemaining = 2;
-          _queueNextVisiblePage();
-        }
-        return false;
-      },
-      child: CustomScrollView(
-        controller: _homeScroll,
-        cacheExtent: 0,
-        key: const PageStorageKey<String>('lokify-home-feed'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          SliverAppBar(
-            title: const FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(appDisplayName, maxLines: 1, softWrap: false),
+    child: CustomScrollView(
+      controller: _homeScroll,
+      cacheExtent: 0,
+      key: const PageStorageKey<String>('lokify-home-feed'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverAppBar(
+          title: const FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(appDisplayName, maxLines: 1, softWrap: false),
+          ),
+          leading: const ExcludeSemantics(child: SizedBox(width: 56)),
+          actions: const [
+            SizedBox(
+              width: 56,
+              child: HomeUpdateButton(fallback: HomeDeveloperButton()),
             ),
-            leading: const ExcludeSemantics(child: SizedBox(width: 56)),
-            actions: const [
-              SizedBox(
-                width: 56,
-                child: HomeUpdateButton(fallback: HomeDeveloperButton()),
+          ],
+          backgroundColor: Colors.transparent,
+          surfaceTintColor: Colors.transparent,
+          foregroundColor: Theme.of(context).colorScheme.onSurface,
+          scrolledUnderElevation: 0,
+          flexibleSpace: const LiquidGlass(
+            key: ValueKey('lokify-glass-header'),
+            radius: 0,
+            frosted: true,
+            child: SizedBox.expand(),
+          ),
+          toolbarHeight: 64,
+          centerTitle: true,
+          floating: true,
+          snap: true,
+        ),
+        SliverPadding(
+          padding: commonSingleChildScrollViewPadding,
+          sliver: SliverList.list(
+            children: [
+              ValueListenableBuilder<String?>(
+                valueListenable: announcementURL,
+                builder: (_, _url, __) {
+                  if (_url == null) return const SizedBox.shrink();
+                  final isSponsorshipAnnouncement =
+                      isSponsorshipAnnouncementUrl(_url);
+                  final _message = isSponsorshipAnnouncement
+                      ? context.l10n!.sponsorProject
+                      : context.l10n!.newAnnouncement;
+                  final _icon = isSponsorshipAnnouncement
+                      ? FluentIcons.heart_24_filled
+                      : FluentIcons.megaphone_24_filled;
+
+                  return AnnouncementBox(
+                    message: _message,
+                    url: _url,
+                    icon: _icon,
+                    onDismiss: () async {
+                      announcementURL.value = null;
+                    },
+                  );
+                },
+              ),
+              EchoDiscovery(
+                key: ValueKey(_profile),
+                feed: _discoveryFuture,
+                startupPreview: _startupPreview,
+                onRefresh: () => unawaited(_refreshHome()),
+                edition: _discoveryEdition,
+                activeSong: activeSong,
+                playing: playing,
+                catalog: _catalog,
+                allowPagination: false,
+                category: _category,
+                onCategoryChanged: _selectCategory,
               ),
             ],
-            backgroundColor: Colors.transparent,
-            surfaceTintColor: Colors.transparent,
-            foregroundColor: Theme.of(context).colorScheme.onSurface,
-            scrolledUnderElevation: 0,
-            flexibleSpace: const LiquidGlass(
-              key: ValueKey('lokify-glass-header'),
-              radius: 0,
-              frosted: true,
-              child: SizedBox.expand(),
-            ),
-            toolbarHeight: 64,
-            centerTitle: true,
-            floating: true,
-            snap: true,
           ),
-          SliverPadding(
-            padding: commonSingleChildScrollViewPadding,
-            sliver: SliverList.list(
-              children: [
-                ValueListenableBuilder<String?>(
-                  valueListenable: announcementURL,
-                  builder: (_, _url, __) {
-                    if (_url == null) return const SizedBox.shrink();
-                    final isSponsorshipAnnouncement =
-                        isSponsorshipAnnouncementUrl(_url);
-                    final _message = isSponsorshipAnnouncement
-                        ? context.l10n!.sponsorProject
-                        : context.l10n!.newAnnouncement;
-                    final _icon = isSponsorshipAnnouncement
-                        ? FluentIcons.heart_24_filled
-                        : FluentIcons.megaphone_24_filled;
-
-                    return AnnouncementBox(
-                      message: _message,
-                      url: _url,
-                      icon: _icon,
-                      onDismiss: () async {
-                        announcementURL.value = null;
-                      },
-                    );
-                  },
-                ),
-                EchoDiscovery(
-                  key: ValueKey(_profile),
-                  feed: _discoveryFuture,
-                  startupPreview: _startupPreview,
-                  onRefresh: () => unawaited(_refreshHome()),
-                  edition: _discoveryEdition,
-                  activeSong: activeSong,
-                  playing: playing,
-                  catalog: _catalog,
-                  category: _category,
-                  onCategoryChanged: _selectCategory,
-                ),
-              ],
-            ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          sliver: SongCatalogSliver(
+            catalog: _catalog,
+            placeholderSongs: _startupPreview?.songs ?? const [],
+            activeSong: activeSong,
+            playing: playing,
+            allowPagination: false,
           ),
-          SliverPadding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            sliver: SliverLayoutBuilder(
-              builder: (_, constraints) {
-                _catalogStart = constraints.precedingScrollExtent;
-                return SongCatalogSliver(
-                  catalog: _catalog,
-                  placeholderSongs: _startupPreview?.songs ?? const [],
-                  activeSong: activeSong,
-                  playing: playing,
-                );
-              },
-            ),
-          ),
-          const SliverToBoxAdapter(child: SizedBox(height: 16)),
-          const SliverMiniPlayerBottomSpace(),
-        ],
-      ),
+        ),
+        const SliverToBoxAdapter(child: SizedBox(height: 16)),
+        const SliverMiniPlayerBottomSpace(),
+      ],
     ),
   );
 }

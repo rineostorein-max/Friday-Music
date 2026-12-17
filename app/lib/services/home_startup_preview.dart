@@ -140,6 +140,28 @@ EchoDiscoveryFeed? openHomeStartupSession(
   return decodeHomePreview(box.get(_key(category, profile)), category, taste);
 }
 
+/// Reuse the already prepared batch on a manual refresh without waiting
+/// for the provider. Never surface it if it overlaps the visible edition.
+EchoDiscoveryFeed? readFreshStagedHomeBatch(
+  HomeCategory category,
+  HomeTaste taste, {
+  required Set<String> exclude,
+  String profile = '',
+}) {
+  final box = Hive.isBoxOpen('cache') ? Hive.box('cache') : null;
+  final raw = box?.get(_slotsKey(category, profile));
+  if (raw is! Map || (profile.isNotEmpty && raw['profile'] != profile)) {
+    return null;
+  }
+  final feed = decodeHomePreview(raw['next'], category, taste);
+  if (feed == null ||
+      feed.songs.length != homeStartupBatchSize ||
+      feed.songs.any((song) => exclude.contains(song['ytid']))) {
+    return null;
+  }
+  return feed;
+}
+
 bool hasStagedHomeStartupBatch(HomeCategory category, {String profile = ''}) {
   if (!Hive.isBoxOpen('cache')) return false;
   final raw = Hive.box('cache').get(_slotsKey(category, profile));
@@ -210,8 +232,23 @@ Future<void> saveHomeStartupPreview(
 }) async {
   if (!Hive.isBoxOpen('cache') || feed.songs.isEmpty) return;
   final key = _key(feed.category, profile);
-  await Hive.box('cache').putAll({
-    key: encodeHomePreview(feed),
+  final box = Hive.box('cache');
+  final slotsKey = _slotsKey(feed.category, profile);
+  final payload = encodeHomePreview(feed);
+  final slots = box.get(slotsKey);
+  final staged = readFreshStagedHomeBatch(
+    feed.category,
+    feed.taste,
+    exclude: homeStartupTrackIds(feed.songs),
+    profile: profile,
+  );
+  await box.putAll({
+    key: payload,
+    slotsKey: {
+      'profile': profile,
+      'current': payload,
+      if (staged != null && slots is Map) 'next': slots['next'],
+    },
     '${key}_date': DateTime.now(),
     if (profile.isNotEmpty) '${key}_profile': profile,
   });
