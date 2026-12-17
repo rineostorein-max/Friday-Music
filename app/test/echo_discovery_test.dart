@@ -52,6 +52,7 @@ void main() {
       'Workout',
       '90s Hits',
       'Arabic',
+      'Islamic',
     ]);
     expect(
       homeHasLanguage(HomeCategory.tamil, 'தமிழ் திரைப்பட பாடல்கள்'),
