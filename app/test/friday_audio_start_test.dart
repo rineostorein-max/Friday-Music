@@ -209,12 +209,20 @@ void main() {
         }, replaceQueue: true);
         final item = handler.mediaItem.valueOrNull!;
         expect(item.title, 'Selected track');
-        expect(item.artUri.toString(), low);
-        expect(mediaItemArtworkSource(item, fullResolution: true), high);
+        expect(item.artUri, isNull);
+        expect(mediaItemArtworkSource(item, fullResolution: true), isNull);
         expect(player.starts, isEmpty);
+        Uri? coverAtNativeStart;
+        player.onStart = (_) async {
+          coverAtNativeStart = handler.mediaItem.valueOrNull?.artUri;
+        };
         streamUrl.complete(url('selected'));
         await started;
         expect(player.starts, ['selected']);
+        expect(coverAtNativeStart, isNull);
+        final loaded = handler.mediaItem.valueOrNull!;
+        expect(loaded.artUri.toString(), low);
+        expect(mediaItemArtworkSource(loaded, fullResolution: true), high);
       } finally {
         if (!streamUrl.isCompleted) streamUrl.complete(null);
         await handler.stop();
