@@ -14,6 +14,7 @@ import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/router_service.dart';
 import 'package:musify/services/settings_manager.dart' show offlineMode;
 import 'package:musify/widgets/friday_artwork_shimmer.dart';
+import 'package:musify/widgets/friday_deferred_artwork.dart';
 import 'package:musify/widgets/friday_startup.dart';
 import 'package:musify/utilities/friday_list_artwork.dart';
 import 'package:musify/widgets/hero_play_pause.dart';
@@ -596,15 +597,19 @@ class _Art extends StatelessWidget {
     if (FridayStartupWarmupScope.maybeOf(context)?.waitingForHome == true) {
       return const FridayArtworkShimmer();
     }
-    return CachedNetworkImage(
-      imageUrl: listArtworkUrl(url)!,
-      fadeInDuration: const Duration(milliseconds: 160),
-      fadeOutDuration: const Duration(milliseconds: 100),
-      memCacheWidth: width,
-      maxWidthDiskCache: width,
-      fit: BoxFit.cover,
-      placeholder: (_, _) => const FridayArtworkShimmer(),
-      errorWidget: (_, _, _) => placeholder,
+    return FridayDeferredArtwork(
+      key: ValueKey(url),
+      placeholder: const FridayArtworkShimmer(),
+      builder: (_) => CachedNetworkImage(
+        imageUrl: listArtworkUrl(url)!,
+        fadeInDuration: const Duration(milliseconds: 160),
+        fadeOutDuration: const Duration(milliseconds: 100),
+        memCacheWidth: width,
+        maxWidthDiskCache: width,
+        fit: BoxFit.cover,
+        placeholder: (_, _) => const FridayArtworkShimmer(),
+        errorWidget: (_, _, _) => placeholder,
+      ),
     );
   }
 }

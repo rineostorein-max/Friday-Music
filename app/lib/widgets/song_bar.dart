@@ -29,6 +29,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/utilities/friday_list_artwork.dart';
 import 'package:musify/widgets/friday_artwork_shimmer.dart';
+import 'package:musify/widgets/friday_deferred_artwork.dart';
 import 'package:musify/widgets/friday_startup.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/extensions/l10n.dart';
@@ -862,70 +863,78 @@ class _OnlineArtwork extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
-          CachedNetworkImage(
-            imageUrl: listArtworkUrl(lowResImageUrl) ?? lowResImageUrl,
-            width: size,
-            height: size,
-            fit: BoxFit.cover,
-            placeholder: (_, _) => const FridayArtworkShimmer(borderRadius: 10),
-            fadeInDuration: const Duration(milliseconds: 160),
-            fadeOutDuration: const Duration(milliseconds: 100),
-            memCacheWidth: 192,
-            maxWidthDiskCache: 192,
-            imageBuilder: (context, imageProvider) => ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: Stack(
-                children: [
-                  Image(
-                    image: imageProvider,
-                    fit: isImageSmall ? BoxFit.fill : BoxFit.cover,
-                    width: size,
-                    height: size,
-                    centerSlice: isImageSmall
-                        ? const Rect.fromLTRB(1, 1, 1, 1)
-                        : null,
-                  ),
-                  if (isOffline)
-                    Positioned(
-                      top: 3,
-                      right: 3,
-                      child: Container(
-                        width: 20,
-                        height: 20,
-                        decoration: BoxDecoration(
-                          color: colorScheme.tertiaryContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          FluentIcons.cloud_off_24_filled,
-                          size: 11,
-                          color: colorScheme.onTertiaryContainer,
-                        ),
-                      ),
-                    )
-                  else if (isLiked)
-                    Positioned(
-                      top: 3,
-                      right: 3,
-                      child: Container(
-                        width: 20,
-                        height: 20,
-                        decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          FluentIcons.heart_24_filled,
-                          size: 11,
-                          color: colorScheme.onPrimaryContainer,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+          FridayDeferredArtwork(
+            key: ValueKey(lowResImageUrl),
+            placeholder: SizedBox.square(
+              dimension: size,
+              child: const FridayArtworkShimmer(borderRadius: 10),
             ),
-            errorWidget: (context, url, error) =>
-                NullArtworkWidget(iconSize: 30, size: size),
+            builder: (_) => CachedNetworkImage(
+              imageUrl: listArtworkUrl(lowResImageUrl) ?? lowResImageUrl,
+              width: size,
+              height: size,
+              fit: BoxFit.cover,
+              placeholder: (_, _) =>
+                  const FridayArtworkShimmer(borderRadius: 10),
+              fadeInDuration: const Duration(milliseconds: 160),
+              fadeOutDuration: const Duration(milliseconds: 100),
+              memCacheWidth: 192,
+              maxWidthDiskCache: 192,
+              imageBuilder: (context, imageProvider) => ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: Stack(
+                  children: [
+                    Image(
+                      image: imageProvider,
+                      fit: isImageSmall ? BoxFit.fill : BoxFit.cover,
+                      width: size,
+                      height: size,
+                      centerSlice: isImageSmall
+                          ? const Rect.fromLTRB(1, 1, 1, 1)
+                          : null,
+                    ),
+                    if (isOffline)
+                      Positioned(
+                        top: 3,
+                        right: 3,
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: colorScheme.tertiaryContainer,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            FluentIcons.cloud_off_24_filled,
+                            size: 11,
+                            color: colorScheme.onTertiaryContainer,
+                          ),
+                        ),
+                      )
+                    else if (isLiked)
+                      Positioned(
+                        top: 3,
+                        right: 3,
+                        child: Container(
+                          width: 20,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            color: colorScheme.primaryContainer,
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            FluentIcons.heart_24_filled,
+                            size: 11,
+                            color: colorScheme.onPrimaryContainer,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              errorWidget: (context, url, error) =>
+                  NullArtworkWidget(iconSize: 30, size: size),
+            ),
           ),
           if (isDurationAvailable && !isOffline)
             Positioned(

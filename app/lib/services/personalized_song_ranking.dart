@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:musify/services/home_discovery_policy.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/music_search_policy.dart';
 
 final _word = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);
@@ -17,6 +18,7 @@ class SearchTasteProfile {
     this.previousIds = const {},
     this.artists = const [],
     this.moods = const [],
+    this.pairs = const [],
   });
 
   final HomeTaste taste;
@@ -25,6 +27,7 @@ class SearchTasteProfile {
   final Set<String> previousIds;
   final List<String> artists;
   final List<String> moods;
+  final List<FridayTastePair> pairs;
 
   bool alreadyKnown(Map song) {
     final id = song['ytid'];
@@ -73,7 +76,18 @@ class SearchTasteProfile {
 
   HomeCategory get discoveryLanguage => language ?? HomeCategory.malayalam;
 
+  bool matchesDiscovery(Map song) => pairs.isEmpty
+      ? matchesLanguage(song, discoveryLanguage)
+      : pairs.any((pair) => fridayTrackMatchesPair(song, pair));
+
   List<String> discoveryQueries(int edition, {int? year}) {
+    if (pairs.isNotEmpty) {
+      return fridayPairQueries(
+        pairs,
+        edition,
+        year: year,
+      ).keys.take(3).toList();
+    }
     final label = discoveryLanguage.label;
     final genre = _genre;
     final now = year ?? DateTime.now().year;
@@ -156,7 +170,7 @@ Stream<List<Map>> discoverFreshSongs({
         (song) =>
             isCleanMusicMap(song) &&
             !profile.alreadyKnown(song) &&
-            profile.matchesLanguage(song, profile.discoveryLanguage),
+            profile.matchesDiscovery(song),
       ),
     );
     final batch = <Map>[

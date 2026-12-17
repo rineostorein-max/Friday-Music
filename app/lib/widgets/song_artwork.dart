@@ -26,6 +26,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/utilities/mediaitem.dart';
 import 'package:musify/widgets/friday_artwork_shimmer.dart';
+import 'package:musify/widgets/friday_deferred_artwork.dart';
 import 'package:musify/widgets/no_artwork_cube.dart';
 
 class SongArtworkWidget extends StatelessWidget {
@@ -33,9 +34,11 @@ class SongArtworkWidget extends StatelessWidget {
     super.key,
     required this.size,
     required this.metadata,
+    this.fullResolution = false,
     this.borderRadius = 10.0,
     this.errorWidgetIconSize = 20.0,
   });
+  final bool fullResolution;
   final double size;
   final MediaItem metadata;
   final double borderRadius;
@@ -43,11 +46,14 @@ class SongArtworkWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final source = mediaItemArtworkSource(metadata);
+    final source = mediaItemArtworkSource(
+      metadata,
+      fullResolution: fullResolution,
+    );
     if (source == null) {
       return NullArtworkWidget(iconSize: errorWidgetIconSize, size: size);
     }
-    return metadata.artUri!.scheme == 'file'
+    return metadata.artUri?.scheme == 'file'
         ? SizedBox(
             width: size,
             height: size,
@@ -55,6 +61,10 @@ class SongArtworkWidget extends StatelessWidget {
               borderRadius: BorderRadius.circular(borderRadius),
               child: Image.file(
                 File(source),
+                key: ValueKey((
+                  source,
+                  metadata.extras?['localArtworkRestored'],
+                )),
                 cacheHeight: (size * MediaQuery.devicePixelRatioOf(context))
                     .round(),
                 fit: BoxFit.cover,
@@ -65,18 +75,28 @@ class SongArtworkWidget extends StatelessWidget {
               ),
             ),
           )
-        : CachedNetworkImage(
-            width: size,
-            height: size,
-            imageUrl: source,
-            imageBuilder: (context, imageProvider) => ClipRRect(
-              borderRadius: BorderRadius.circular(borderRadius),
-              child: Image(image: imageProvider, fit: BoxFit.cover),
+        : FridayDeferredArtwork(
+            key: ValueKey(source),
+            placeholder: SizedBox.square(
+              dimension: size,
+              child: FridayArtworkShimmer(borderRadius: borderRadius),
             ),
-            placeholder: (_, _) =>
-                FridayArtworkShimmer(borderRadius: borderRadius),
-            errorWidget: (context, url, error) =>
-                NullArtworkWidget(iconSize: errorWidgetIconSize, size: size),
+            builder: (_) => CachedNetworkImage(
+              fadeInDuration: const Duration(milliseconds: 160),
+              memCacheWidth: fullResolution ? null : 192,
+              maxWidthDiskCache: fullResolution ? null : 192,
+              width: size,
+              height: size,
+              imageUrl: source,
+              imageBuilder: (context, imageProvider) => ClipRRect(
+                borderRadius: BorderRadius.circular(borderRadius),
+                child: Image(image: imageProvider, fit: BoxFit.cover),
+              ),
+              placeholder: (_, _) =>
+                  FridayArtworkShimmer(borderRadius: borderRadius),
+              errorWidget: (context, url, error) =>
+                  NullArtworkWidget(iconSize: errorWidgetIconSize, size: size),
+            ),
           );
   }
 }

@@ -7,6 +7,8 @@ import 'package:hive_ce/hive_ce.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:musify/services/home_song_catalog.dart';
+import 'package:musify/services/home_discovery_policy.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/home_seen_ledger.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:youtube_music_explode_dart/youtube_music_explode_dart.dart';
@@ -69,6 +71,74 @@ Map<String, Object?> searchRow(String id, String title) => {
 };
 
 void main() {
+  test(
+    'paired Home refresh discards unrelated songs and their shelves',
+    () async {
+      const pair = (
+        primaryLanguage: HomeCategory.malayalam,
+        style: HomeCategory.hipHop,
+      );
+      final queries = <String>[];
+      final catalog = HomeSongCatalog(
+        ledger: HomeSeenLedger(),
+        isOffline: () => false,
+        initialBatchSize: 4,
+        loadPage: (query, _) async {
+          queries.add(query);
+          final fresh = query.contains('independent');
+          return DiscoverySongsPage(
+            [
+              songFixture('11111111111', 'English Rap Official Audio'),
+              songFixture('22222222222', 'Malayalam Melody Original Audio'),
+              songFixture('33333333333', 'Unlabelled Rap Official Audio'),
+              if (fresh)
+                songFixture('55555555555', 'New Malayalam Rap')
+              else
+                songFixture('44444444444', 'Malayalam Rap Official Audio'),
+            ],
+            artists: const {
+              '11111111111': [
+                MusicArtist(id: 'foreign', name: 'Foreign Rapper'),
+              ],
+              '22222222222': [
+                MusicArtist(id: 'melody', name: 'Different Style'),
+              ],
+              '33333333333': [
+                MusicArtist(id: 'unknown', name: 'Unknown Rapper'),
+              ],
+              '44444444444': [
+                MusicArtist(id: 'first', name: 'First Malayalam Rapper'),
+              ],
+              '55555555555': [
+                MusicArtist(id: 'second', name: 'New Malayalam Rapper'),
+              ],
+            },
+            albums: const {
+              '11111111111': MusicAlbum('foreign', 'English Rap Album'),
+            },
+          );
+        },
+      );
+      addTearDown(catalog.dispose);
+      for (final edition in [0, 1]) {
+        catalog.reset(
+          edition,
+          pairedQueries: {
+            fridayPairQueries([pair], edition).keys.first: pair,
+          },
+        );
+        await catalog.loadNext(initial: true);
+        expect(
+          catalog.songs.single['ytid'],
+          edition == 0 ? '44444444444' : '55555555555',
+        );
+        expect(catalog.artists.single.$1.id, edition == 0 ? 'first' : 'second');
+        expect(catalog.albums, isEmpty);
+      }
+      expect(queries.toSet(), hasLength(2));
+    },
+  );
+
   test(
     'initial 50 and next 28 retain provider overflow without a total cap',
     () async {

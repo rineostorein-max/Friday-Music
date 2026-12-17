@@ -7,6 +7,8 @@ import 'package:hive_ce/hive_ce.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:musify/services/audio_service.dart';
 import 'package:musify/services/settings_manager.dart';
+import 'package:musify/services/local_files_service.dart';
+import 'package:musify/utilities/mediaitem.dart';
 
 // Exercise the production selection, URL resolution, source construction and
 // play handoff. Substitute only the network and native audio implementation.
@@ -187,6 +189,84 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     }
   }
+
+  test(
+    'metadata and audio are available without waiting for artwork',
+    () async {
+      final player = _NativePlayer();
+      final streamUrl = Completer<String?>();
+      final handler = MusifyAudioHandler(
+        player: player,
+        loadPlaybackUrl: (_, _, {failedUrl}) => streamUrl.future,
+        useDesktopPlaybackIntents: false,
+      );
+      const high = 'https://lh3.googleusercontent.com/song=w640-h640';
+      const low = 'https://lh3.googleusercontent.com/song=w192-h192';
+      try {
+        final started = handler.playSelectedTrack({
+          ...selected,
+          'highResImage': high,
+        }, replaceQueue: true);
+        final item = handler.mediaItem.valueOrNull!;
+        expect(item.title, 'Selected track');
+        expect(item.artUri.toString(), low);
+        expect(mediaItemArtworkSource(item, fullResolution: true), high);
+        expect(player.starts, isEmpty);
+        streamUrl.complete(url('selected'));
+        await started;
+        expect(player.starts, ['selected']);
+      } finally {
+        if (!streamUrl.isCompleted) streamUrl.complete(null);
+        await handler.stop();
+        await player.dispose();
+      }
+    },
+  );
+
+  test(
+    'local playback starts before an evicted embedded cover is restored',
+    () async {
+      final player = _NativePlayer();
+      final restore = Completer<bool>();
+      final localAudio = await File('${storage.path}/local-track.mp3').create();
+      localFilesCacheDirPath = storage.path;
+      final originalLocalFiles = localFiles.value;
+      final song = {
+        'ytid': 'local:nonblocking',
+        'title': 'Local track',
+        'audioPath': localAudio.path,
+        'hasLocalArtwork': true,
+      };
+      localFiles.value = [song];
+      final handler = MusifyAudioHandler(
+        player: player,
+        restoreLocalArtwork: (_) => restore.future,
+        useDesktopPlaybackIntents: false,
+      );
+      try {
+        await handler
+            .playSelectedTrack(song, replaceQueue: true)
+            .timeout(const Duration(seconds: 1));
+        expect(player.starts, ['local:nonblocking']);
+        expect(
+          handler.mediaItem.valueOrNull?.extras?['localArtworkRestored'],
+          isNull,
+        );
+        restore.complete(true);
+        await drain();
+        expect(
+          handler.mediaItem.valueOrNull?.extras?['localArtworkRestored'],
+          isTrue,
+        );
+      } finally {
+        if (!restore.isCompleted) restore.complete(false);
+        localFiles.value = originalLocalFiles;
+        localFilesCacheDirPath = null;
+        await handler.stop();
+        await player.dispose();
+      }
+    },
+  );
 
   test(
     'mid-track errors resume the same track and later selections work',

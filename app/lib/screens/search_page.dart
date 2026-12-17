@@ -30,6 +30,7 @@ import 'package:musify/main.dart';
 import 'package:musify/services/common_services.dart' show userRecentlyPlayed;
 import 'package:musify/services/data_manager.dart';
 import 'package:musify/services/friday_local_taste.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_startup_preview.dart';
 import 'package:musify/services/music_search_policy.dart';
@@ -115,15 +116,21 @@ class _SearchPageState extends State<SearchPage> {
     if (!Hive.isBoxOpen('user')) return const SearchTasteProfile();
     final taste = getPlaybackTaste();
     final signals = getRecommendationSignals();
-    final language = HomeCategory.values
-        .where(
-          (category) =>
-              category.isLanguage &&
-              category.languageCode == signals.languages.firstOrNull,
-        )
-        .firstOrNull;
+    final pairs = forDiscovery
+        ? getFridayTastePairs()
+        : const <FridayTastePair>[];
+    final language =
+        pairs.firstOrNull?.primaryLanguage ??
+        HomeCategory.values
+            .where(
+              (category) =>
+                  category.isLanguage &&
+                  category.languageCode == signals.languages.firstOrNull,
+            )
+            .firstOrNull;
     return SearchTasteProfile(
       taste: taste,
+      pairs: pairs,
       language: language,
       artists: signals.artists,
       moods: signals.moods,
@@ -203,6 +210,7 @@ class _SearchPageState extends State<SearchPage> {
     final cached = profile.order(
       (cache?.songs ?? const <Map>[]).where(
         (song) =>
+            profile.matchesDiscovery(song) &&
             !profile.alreadyKnown(song) &&
             !_discoverySeen.contains(song['ytid']) &&
             isCleanMusicMap(song),

@@ -4,8 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:musify/services/friday_local_taste.dart';
 import 'package:musify/services/home_discovery_policy.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 
 void main() {
+  List<String> pairs({DateTime? now}) =>
+      getFridayTastePairs(now: now).map(fridayPairKey).toList();
+
   test(
     'qualified playback ranks independent of search and persists locally',
     () async {
@@ -26,19 +30,18 @@ void main() {
         'artist': 'Artist B • Artist A',
       });
       recordFridayPlayedTaste({'homeLanguage': 'ml', 'artist': 'artist B'});
-      expect(getFridayTasteLanguages(), ['ml']);
-      expect(getFridayTasteMoods(), ['islamic', 'melody']);
+      expect(pairs(), ['ml|islamic']);
       expect(getFridayTasteArtists(), ['Artist B', 'Artist A']);
       expect(getFridayTasteQueries(HomeCategory.hindi), ['hindi rap']);
       await box.close();
       box = await Hive.openBox('userNoBackup');
-      expect(getFridayTasteLanguages().first, 'ml');
+      expect(pairs(), ['ml|islamic']);
       expect(getFridayTasteArtists().first, 'Artist B');
       await clearFridaySearchTaste();
-      expect(getFridayTasteLanguages(), ['ml']);
+      expect(pairs(), ['ml|islamic']);
       expect(getFridayTasteQueries(HomeCategory.hindi), isEmpty);
       await clearFridayPlayedTaste();
-      expect(getFridayTasteLanguages(), isEmpty);
+      expect(pairs(), isEmpty);
       expect(getFridayTasteArtists(), isEmpty);
       expect(box.isEmpty, isTrue);
     },
@@ -61,7 +64,7 @@ void main() {
       for (var i = 0; i < 5; i++) {
         recordFridayPlayedTaste({
           'homeLanguage': 'hi',
-          'homeMood': 'melody',
+          'genre': 'melody',
           'artist': 'Old Artist',
         }, playedAt: old);
       }
@@ -71,35 +74,32 @@ void main() {
         'genre': 'nasheed',
         'artist': 'Recent Artist',
       }, playedAt: now);
-      expect(getFridayTasteLanguages(now: now), ['ar', 'hi']);
-      expect(getFridayTasteMoods(now: now), ['islamic', 'melody']);
+      expect(pairs(now: now), ['ar|islamic']);
       expect(getFridayTasteArtists(now: now), ['Recent Artist', 'Old Artist']);
-      expect(getFridayTasteCategories(now: now), [
-        HomeCategory.arabic,
-        HomeCategory.islamic,
-        HomeCategory.hindi,
-        HomeCategory.melody,
-      ]);
-
       await box.close();
       box = await Hive.openBox('userNoBackup');
-      final languages = box.get('fridayValidPlayLanguageCounts') as Map;
-      expect(languages['hi'], {
+      final storedPairs = box.get('fridayValidPlayPairsV1') as Map;
+      expect(storedPairs['hi|melody'], {
         'frequency': 5,
         'weight': 5.0,
         'lastPlayedAtMs': old.millisecondsSinceEpoch,
       });
       expect(
-        (languages['ar'] as Map)['lastPlayedAtMs'],
+        (storedPairs['ar|islamic'] as Map)['lastPlayedAtMs'],
         now.millisecondsSinceEpoch,
       );
-      expect(getFridayTasteLanguages(now: now).first, 'ar');
+      expect(pairs(now: now), ['ar|islamic']);
 
       // A single new play adds one point to the aged checkpoint rather than
       // restoring the five old plays to full weight.
       recordFridayPlayedTaste({'homeLanguage': 'ar'}, playedAt: now);
-      recordFridayPlayedTaste({'homeLanguage': 'hi'}, playedAt: now);
-      expect(getFridayTasteLanguages(now: now), ['ar', 'hi']);
+      recordFridayPlayedTaste({
+        'homeLanguage': 'hi',
+        'genre': 'melody',
+      }, playedAt: now);
+      expect(pairs(now: now), ['ar|islamic']);
+      final updated = box.get('fridayValidPlayPairsV1') as Map;
+      expect((updated['hi|melody'] as Map)['weight'], closeTo(1.625, .0001));
     },
   );
 
@@ -115,14 +115,18 @@ void main() {
       final box = await Hive.openBox('userNoBackup');
       final now = DateTime.utc(2026, 12, 18);
       await box.put('fridayValidPlayLanguageCounts', {'ml': 100, 'en': 2});
-      expect(getFridayTasteLanguages(now: now), ['ml', 'en']);
+      await box.put('fridayValidPlayMoodCounts', {'hipHop': 500});
+      expect(pairs(now: now), ['ml|']);
       recordFridayPlayedTaste({'homeLanguage': 'ml'}, playedAt: now);
-      final data = box.get('fridayValidPlayLanguageCounts') as Map;
-      expect((data['ml'] as Map)['frequency'], 101);
-      expect((data['ml'] as Map)['lastPlayedAtMs'], now.millisecondsSinceEpoch);
-      expect(getFridayTasteLanguages(now: now), ['ml']);
+      final data = box.get('fridayValidPlayPairsV1') as Map;
+      expect((data['ml|'] as Map)['frequency'], 1);
+      expect(
+        (data['ml|'] as Map)['lastPlayedAtMs'],
+        now.millisecondsSinceEpoch,
+      );
+      expect(pairs(now: now), ['ml|']);
       await clearFridayPlayedTaste();
-      expect(getFridayTasteLanguages(now: now), isEmpty);
+      expect(pairs(now: now), isEmpty);
     },
   );
 }

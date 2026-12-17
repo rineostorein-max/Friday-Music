@@ -27,12 +27,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/constants/app_brand.dart';
 import 'package:musify/extensions/l10n.dart';
+import 'package:musify/main.dart';
 import 'package:musify/services/common_services.dart';
 import 'package:musify/services/local_files_service.dart';
 import 'package:musify/services/lyrics/lyrics_models.dart';
 import 'package:musify/services/settings_manager.dart';
 import 'package:musify/utilities/async_loader.dart';
 import 'package:musify/widgets/flip_card.dart';
+import 'package:musify/widgets/friday_artwork_shimmer.dart';
 import 'package:musify/widgets/now_playing/synced_lyrics_view.dart';
 import 'package:musify/widgets/song_artwork.dart';
 import 'package:share_plus/share_plus.dart';
@@ -92,11 +94,30 @@ class NowPlayingArtwork extends StatelessWidget {
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(borderRadius),
-            child: SongArtworkWidget(
-              metadata: metadata,
-              size: imageSize,
-              errorWidgetIconSize: size.width / 8,
-              borderRadius: borderRadius,
+            child: StreamBuilder<PlaybackState>(
+              stream: audioHandler.playbackState.distinct(
+                (previous, current) =>
+                    previous.processingState == current.processingState,
+              ),
+              initialData: audioHandler.playbackState.value,
+              builder: (context, snapshot) {
+                // Do not start a large cover download while the player is
+                // still resolving/loading the selected stream.
+                if (snapshot.data?.processingState ==
+                    AudioProcessingState.loading) {
+                  return SizedBox.square(
+                    dimension: imageSize,
+                    child: FridayArtworkShimmer(borderRadius: borderRadius),
+                  );
+                }
+                return SongArtworkWidget(
+                  metadata: metadata,
+                  fullResolution: true,
+                  size: imageSize,
+                  errorWidgetIconSize: size.width / 8,
+                  borderRadius: borderRadius,
+                );
+              },
             ),
           ),
           Positioned(

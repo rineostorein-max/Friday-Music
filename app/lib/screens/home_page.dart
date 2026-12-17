@@ -30,6 +30,7 @@ import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
 import 'package:musify/services/echo_discovery.dart';
 import 'package:musify/services/friday_local_taste.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/home_seen_ledger.dart';
@@ -62,6 +63,7 @@ class _HomePageState extends State<HomePage> {
   Timer? _nextBatchTimer;
   HomeSongCatalog? _backgroundCatalog;
   bool _refreshing = false;
+  String? _lastSuccessfulProfile;
   HomeCategory _category = HomeCategory.malayalam;
   bool _explicitCategory = false;
   late final HomeSongCatalog _catalog;
@@ -106,68 +108,30 @@ class _HomePageState extends State<HomePage> {
   static (String?, Uri?) _trackKey(MediaItem? item) =>
       (item?.extras?['ytid']?.toString() ?? item?.id, item?.artUri);
 
-  List<HomeCategory> _listenedCategories() => getFridayTasteCategories();
+  List<FridayTastePair> _pairs = const [];
+  String get _profile =>
+      _pairs.isEmpty ? '' : ':pair-v1:${_pairs.map(fridayPairKey).join(',')}';
 
-  HomeCategory _preferredCategory() =>
-      _listenedCategories().firstOrNull ?? HomeCategory.malayalam;
+  void _readPairs() {
+    _pairs = _explicitCategory ? const [] : getFridayTastePairs();
+    _category = _pairs.firstOrNull?.primaryLanguage ?? HomeCategory.malayalam;
+  }
 
   HomeTaste _listeningTaste() {
     Map<String, double> weights(List<String> values) => {
       for (final (i, key) in values.indexed) key: 1 / (i + 1),
     };
     return HomeTaste(
-      languages: weights(getFridayTasteLanguages()),
-      moods: weights(getFridayTasteMoods()),
+      languages: {if (_pairs.isNotEmpty) _category.languageCode: 12},
+      moods: weights(
+        _pairs
+            .map((pair) => pair.style?.name)
+            .whereType<String>()
+            .toSet()
+            .toList(),
+      ),
       artists: weights(getFridayTasteArtists().map(homeArtistKey).toList()),
     );
-  }
-
-  List<String> _preferredQueries(HomeCategory category) {
-    if (category == HomeCategory.trending) return const [];
-    final categoryQuery = category.label.replaceAll(' / ', ' ');
-    return [
-      for (final artist in getFridayTasteArtists().take(3))
-        '$categoryQuery $artist official songs',
-    ];
-  }
-
-  Map<String, HomeCategory> _mixQueries(
-    HomeCategory primary,
-    List<HomeCategory> listened,
-  ) {
-    if (_explicitCategory || listened.isEmpty) return const {};
-    final secondary = listened
-        .where((category) => category != primary)
-        .take(3)
-        .toList();
-    final discoveries = HomeCategory.values
-        .where(
-          (category) => category.isLanguage && !listened.contains(category),
-        )
-        .toList();
-    final fresh = (discoveries.isEmpty
-        ? HomeCategory.values
-              .where((c) => c.isLanguage && c != primary)
-              .toList()
-        : discoveries);
-    final discovery =
-        fresh[(_discoveryEdition + DateTime.now().day) % fresh.length];
-    final sources = secondary.isEmpty ? [discovery] : secondary;
-    final result = <String, HomeCategory>{};
-    final primarySeeds = [
-      ..._preferredQueries(primary).take(1),
-      ...primary.queries,
-    ];
-    for (var index = 0; index < primarySeeds.length; index++) {
-      result[primarySeeds[index]] = primary;
-      if (index == 0) {
-        for (final source in sources.take(2)) {
-          result[source.queries.first] = source;
-        }
-        result['latest ${discovery.label} original songs'] = discovery;
-      }
-    }
-    return result;
   }
 
   void _resetCatalog(
@@ -175,21 +139,17 @@ class _HomePageState extends State<HomePage> {
     int edition,
     HomeCategory category,
   ) {
-    final listened = _explicitCategory
-        ? const <HomeCategory>[]
-        : _listenedCategories();
     catalog.reset(
       edition,
       category: category,
-      preferredQueries: _preferredQueries(category),
-      mixQueries: _mixQueries(category, listened),
-      mixCategories: listened,
+      pairedQueries: fridayPairQueries(_pairs, edition),
     );
   }
 
   Future<EchoDiscoveryFeed> _loadDiscovery() async {
     final edition = _discoveryEdition;
     final category = _category;
+    final profile = _profile;
     _autoPagesRemaining = 2;
     _resetCatalog(_catalog, edition, category);
     await _catalog.loadNext(initial: true);
@@ -208,16 +168,20 @@ class _HomePageState extends State<HomePage> {
       taste: taste,
     );
     if (result.songs.isEmpty &&
-        _lastSuccessfulDiscovery?.category == category) {
+        _lastSuccessfulDiscovery?.category == category &&
+        _lastSuccessfulProfile == profile) {
       // A temporary outage does not erase working playback shortcuts while
       // the catalog can retry. Never republish those IDs as fresh results.
       return _lastSuccessfulDiscovery!;
     }
     if (result.songs.isNotEmpty) {
       _lastSuccessfulDiscovery = result;
+      _lastSuccessfulProfile = profile;
       _startupPreview = null;
       unawaited(
-        saveHomeStartupPreview(result).catchError((Object error) {
+        saveHomeStartupPreview(result, profile: profile).catchError((
+          Object error,
+        ) {
           logger.log('Unable to cache Home preview', error: error);
         }),
       );
@@ -243,15 +207,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _prepareNextBatch(HomeCategory category, int edition) async {
+    final profile = _profile;
     if (!mounted ||
         offlineMode.value ||
         _category != category ||
         _discoveryEdition != edition ||
-        hasStagedHomeStartupBatch(category)) {
+        hasStagedHomeStartupBatch(category, profile: profile)) {
       return;
     }
     final shown = HomeSeenLedger.open();
-    final current = _lastSuccessfulDiscovery?.category == category
+    final current =
+        _lastSuccessfulDiscovery?.category == category &&
+            _lastSuccessfulProfile == profile
         ? _lastSuccessfulDiscovery
         : _startupPreview;
     final excluded = {
@@ -287,7 +254,10 @@ class _HomePageState extends State<HomePage> {
           if (await stageHomeStartupBatch(
             category,
             background.songs,
-            current: _lastSuccessfulDiscovery?.category == category
+            profile: profile,
+            current:
+                _lastSuccessfulProfile == profile &&
+                    _lastSuccessfulDiscovery?.category == category
                 ? _lastSuccessfulDiscovery
                 : current,
             exclude: liveExcluded,
@@ -313,7 +283,7 @@ class _HomePageState extends State<HomePage> {
     setState(() {
       _refreshing = true;
       _startupPreview = null;
-      if (!_explicitCategory) _category = _preferredCategory();
+      if (!_explicitCategory) _readPairs();
       _discoveryEdition++;
       _discoveryFuture = _loadDiscovery();
     });
@@ -330,8 +300,9 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _selectCategory(HomeCategory category) {
+    if (_explicitCategory && _category == category) return;
     _explicitCategory = true;
-    if (_category == category) return;
+    _pairs = const [];
     setState(() {
       _category = category;
       _startupPreview = readHomeStartupPreview(category, _listeningTaste());
@@ -345,15 +316,17 @@ class _HomePageState extends State<HomePage> {
   @override
   void initState() {
     super.initState();
-    _category = _preferredCategory();
+    _readPairs();
     final taste = _listeningTaste();
     final cached = openHomeStartupSession(
       _category,
       taste,
+      profile: _profile,
       onError: (error) =>
           logger.log('Unable to swap Home batches', error: error),
     );
-    _startupPreview = cached ?? readHomeStartupPreview(_category, taste);
+    _startupPreview =
+        cached ?? readHomeStartupPreview(_category, taste, profile: _profile);
     _catalog = HomeSongCatalog(
       ledger: HomeSeenLedger.open(),
       initialBatchSize: homeStartupBatchSize,
@@ -365,6 +338,7 @@ class _HomePageState extends State<HomePage> {
       _resetCatalog(_catalog, _discoveryEdition, _category);
       _catalog.seedStartup(cached);
       _lastSuccessfulDiscovery = cached;
+      _lastSuccessfulProfile = _profile;
       _discoveryFuture = Future.value(cached);
       unawaited(
         _catalog.publishShelves().catchError((Object error) {
@@ -521,6 +495,7 @@ class _HomePageState extends State<HomePage> {
                   },
                 ),
                 EchoDiscovery(
+                  key: ValueKey(_profile),
                   feed: _discoveryFuture,
                   startupPreview: _startupPreview,
                   onRefresh: () => unawaited(_refreshHome()),

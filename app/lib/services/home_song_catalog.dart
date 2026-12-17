@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:musify/services/auto_offline_monitor.dart';
 import 'package:musify/services/echo_discovery.dart';
 import 'package:musify/services/home_discovery_policy.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/home_seen_ledger.dart';
 import 'package:musify/services/recommendation_taste.dart' show tagCatalogTaste;
 import 'package:musify/services/settings_manager.dart' show offlineMode;
@@ -57,6 +58,7 @@ class HomeSongCatalog extends ChangeNotifier {
   final _albumSong = <String, Map>{};
   Map<String, HomeCategory> _queryCategories = const {};
   List<HomeCategory> _mixCategories = const [];
+  Map<String, FridayTastePair> _pairedQueries = const {};
 
   List<T> mixShelves<T>(
     Iterable<T> candidates,
@@ -170,15 +172,24 @@ class HomeSongCatalog extends ChangeNotifier {
     List<String> preferredQueries = const [],
     Map<String, HomeCategory> mixQueries = const {},
     List<HomeCategory> mixCategories = const [],
+    Map<String, FridayTastePair> pairedQueries = const {},
   }) {
     _closeTransport();
+    _nextByQuery.removeWhere(
+      (query, _) => pairedQueries.isNotEmpty
+          ? !pairedQueries.containsKey(query)
+          : _pairedQueries.containsKey(query),
+    );
+    _pairedQueries = pairedQueries;
     _category = category;
     _queryCategories = mixQueries;
     _mixCategories = mixCategories;
     final seeds = category == HomeCategory.malayalam
         ? _seedQueries
         : category.queries;
-    if (seeds.isEmpty) {
+    if (pairedQueries.isNotEmpty) {
+      _queries = pairedQueries.keys.toList(growable: false);
+    } else if (seeds.isEmpty) {
       _queries = noRepeat && category == HomeCategory.trending
           ? ['#trending']
           : const [];
@@ -212,7 +223,7 @@ class HomeSongCatalog extends ChangeNotifier {
     _artists.clear();
     loading = false;
     retryRequired = false;
-    if (!noRepeat && !_isOffline()) {
+    if (pairedQueries.isEmpty && !noRepeat && !_isOffline()) {
       _append(
         rotateVisibleMalayalam(
           editorialHomeSongs(category),
@@ -395,7 +406,7 @@ class HomeSongCatalog extends ChangeNotifier {
         ...queries
             .where((q) => q != _browseQuery)
             .take(
-              _queryCategories.isNotEmpty
+              _queryCategories.isNotEmpty || _pairedQueries.isNotEmpty
                   ? 4
                   : _loadBrowse == null
                   ? 3
@@ -489,7 +500,9 @@ class HomeSongCatalog extends ChangeNotifier {
           _advance();
         }
         final beforePage = added;
-        final sourceCategory = _queryCategories[query] ?? _category;
+        final pair = _pairedQueries[query];
+        final sourceCategory =
+            pair?.primaryLanguage ?? _queryCategories[query] ?? _category;
         for (final video in page.tracks) {
           if (_atSongLimit) break;
           final id = video.id.value;
@@ -499,7 +512,7 @@ class HomeSongCatalog extends ChangeNotifier {
           final providerType = page.trackTypes[id];
           if (!acceptsHomeVideo(
             video,
-            sourceCategory,
+            pair == null ? sourceCategory : HomeCategory.trending,
             album: album?.title,
             channels: channels,
             providerType: providerType,
@@ -510,21 +523,24 @@ class HomeSongCatalog extends ChangeNotifier {
           )) {
             continue;
           }
-          final song = tagHomeSong(
-            tagCatalogTaste(
-              {
-                ...malayalamSongLayout(video),
-                if (album != null) 'movie': album.title,
-                if (providerType != null) 'catalogType': providerType,
-                if (creditedArtists.isNotEmpty)
-                  'catalogChannels': channels.toList(growable: false),
-                'catalogCredits': video.description,
-              },
-              evidence: video.description,
-              query: query,
-            ),
-            sourceCategory,
+          final rawSong = tagCatalogTaste(
+            {
+              ...malayalamSongLayout(video),
+              if (album != null) 'movie': album.title,
+              if (providerType != null) 'catalogType': providerType,
+              if (creditedArtists.isNotEmpty)
+                'catalogChannels': channels.toList(growable: false),
+              'catalogCredits': video.description,
+              'catalogTitle': video.title,
+            },
+            evidence: video.description,
+            query: query,
           );
+          if (pair != null &&
+              (rawSong['fridayTrackLanguage'] == null ||
+                  !fridayTrackMatchesPair(rawSong, pair)))
+            continue;
+          final song = tagHomeSong(rawSong, sourceCategory);
           _pending.add((
             {...song, 'homeSourceCategory': sourceCategory.name},
             album,

@@ -2,10 +2,12 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:hive_ce/hive_ce.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/home_discovery_policy.dart';
 
 const _boxName = 'userNoBackup';
 const _searchKey = 'fridayHomeQueryCounts';
+const _pairKey = 'fridayValidPlayPairsV1';
 const _languageKey = 'fridayValidPlayLanguageCounts';
 const _moodKey = 'fridayValidPlayMoodCounts';
 const _artistKey = 'fridayValidPlayArtistCounts';
@@ -158,10 +160,8 @@ void _incrementPlays(String key, Iterable<String> values, int nowMs) {
 /// Call only for a 20-second qualified occurrence. All data stays in Hive.
 void recordFridayPlayedTaste(Map song, {DateTime? playedAt}) {
   final nowMs = (playedAt ?? DateTime.now()).millisecondsSinceEpoch;
-  final languages = homeSongLanguages(song);
-  final moods = homeSongMoods(song);
-  if (languages.length == 1) _incrementPlays(_languageKey, languages, nowMs);
-  _incrementPlays(_moodKey, moods, nowMs);
+  final pair = fridayPairFromTrack(song);
+  if (pair != null) _incrementPlays(_pairKey, [fridayPairKey(pair)], nowMs);
   final artists = <String, String>{};
   for (final artist in homeArtistsOf(song)) {
     if (artist.length > 80) continue;
@@ -179,6 +179,44 @@ void recordFridayPlayedTaste(Map song, {DateTime? playedAt}) {
     artists.entries.map((e) => existingArtists[e.key] ?? e.value),
     nowMs,
   );
+}
+
+/// The primary language is selected first by the sum of qualified plays.
+/// Genre weight only competes within that language. Older unpaired values
+/// are useful only as a language-only prior, never combined with old moods.
+List<FridayTastePair> getFridayTastePairs({DateTime? now}) {
+  final nowMs = (now ?? DateTime.now()).millisecondsSinceEpoch;
+  final signals = _currentPlaySignals(_pairKey);
+  final ranked = [
+    for (final entry in _rankedPlays(signals, nowMs))
+      if (fridayPairFromKey(entry.key) case final pair?) (pair, entry.value),
+  ];
+  if (ranked.isEmpty) {
+    final legacyLanguage = _rankedTaste(_languageKey, now).firstOrNull;
+    final language = HomeCategory.values
+        .where((c) => c.isLanguage && c.languageCode == legacyLanguage)
+        .firstOrNull;
+    return language == null ? [] : [(primaryLanguage: language, style: null)];
+  }
+  final languageScores = <HomeCategory, double>{};
+  for (final (pair, signal) in ranked) {
+    languageScores.update(
+      pair.primaryLanguage,
+      (value) => value + signal.scoreAt(nowMs),
+      ifAbsent: () => signal.scoreAt(nowMs),
+    );
+  }
+  final primary = languageScores.entries
+      .reduce((a, b) => b.value > a.value ? b : a)
+      .key;
+  final matching = ranked
+      .where((row) => row.$1.primaryLanguage == primary)
+      .map((row) => row.$1)
+      .toList(growable: false);
+  // A language-only pair would make the match unconstrained again. Use
+  // it only when there is no known genre in the primary language.
+  final styled = matching.where((p) => p.style != null).take(3).toList();
+  return styled.isEmpty ? matching.take(1).toList() : styled;
 }
 
 List<String> _rank(Map<String, int> scores) {
@@ -206,40 +244,6 @@ List<String> _rankedTaste(String key, DateTime? now) => _rankedPlays(
   (now ?? DateTime.now()).millisecondsSinceEpoch,
 ).map((entry) => entry.key).toList(growable: false);
 
-/// Interleave languages and genres by their actual scores, instead of
-/// permanently giving all languages precedence over every other category.
-List<HomeCategory> getFridayTasteCategories({DateTime? now}) {
-  final languages = _currentPlaySignals(_languageKey);
-  final moods = _currentPlaySignals(_moodKey);
-  final byKey = <String, HomeCategory>{};
-  final scores = <String, _PlaySignal>{};
-  for (final category in HomeCategory.values) {
-    final key = category.isLanguage
-        ? 'language:${category.languageCode}'
-        : 'mood:${category.name}';
-    final signal = category.isLanguage
-        ? languages[category.languageCode]
-        : moods[category.name];
-    if (signal != null) {
-      scores[key] = signal;
-      byKey[key] = category;
-    }
-  }
-  if (scores.values.any((signal) => signal.lastPlayedAtMs != null)) {
-    scores.removeWhere((_, signal) => signal.lastPlayedAtMs == null);
-  }
-  return _rankedPlays(
-    scores,
-    (now ?? DateTime.now()).millisecondsSinceEpoch,
-  ).map((entry) => byKey[entry.key]!).toList(growable: false);
-}
-
-List<String> getFridayTasteLanguages({DateTime? now}) =>
-    _rankedTaste(_languageKey, now);
-
-List<String> getFridayTasteMoods({DateTime? now}) =>
-    _rankedTaste(_moodKey, now);
-
 List<String> getFridayTasteArtists({DateTime? now}) =>
     _rankedTaste(_artistKey, now);
 
@@ -259,7 +263,12 @@ Future<void> clearFridaySearchTaste() async {
 
 Future<void> clearFridayPlayedTaste() async {
   if (Hive.isBoxOpen(_boxName)) {
-    await Hive.box(_boxName)
-        .deleteAll([_languageKey, _moodKey, _artistKey, ..._legacyPlayKeys]);
+    await Hive.box(_boxName).deleteAll([
+      _pairKey,
+      _languageKey,
+      _moodKey,
+      _artistKey,
+      ..._legacyPlayKeys,
+    ]);
   }
 }

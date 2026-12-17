@@ -13,7 +13,7 @@ const _prefix = 'friday_home_preview_v1_';
 const _lifetime = Duration(hours: 48);
 const homeStartupBatchSize = 50;
 const _maxSongs = homeStartupBatchSize;
-final _openedCategories = <HomeCategory>{};
+final _openedCategories = <String>{};
 
 /// Warm one likely visible track using the same selection order as Home's
 /// first shelf. The injected locator shares its in-flight/cache entry with a
@@ -38,23 +38,31 @@ Future<void> primeHomeStartupTrack(
   if (first != null) await resolve(first['ytid'] as String);
 }
 
-String _slotsKey(HomeCategory category) =>
-    'friday_home_slots_v2_${category.name}';
+String _scope(String profile) => profile.isEmpty ? '' : ':paired-v1';
 
-String _key(HomeCategory category) => '$_prefix${category.name}';
+String _slotsKey(HomeCategory category, String profile) =>
+    'friday_home_slots_v2_${category.name}${_scope(profile)}';
+
+String _key(HomeCategory category, String profile) =>
+    '$_prefix${category.name}${_scope(profile)}';
 
 EchoDiscoveryFeed? readHomeStartupPreview(
   HomeCategory category,
-  HomeTaste taste,
-) {
+  HomeTaste taste, {
+  String profile = '',
+}) {
   final box = Hive.isBoxOpen('cache') ? Hive.box('cache') : null;
-  final key = _key(category);
+  final key = _key(category, profile);
   final savedAt = box?.get('${key}_date');
   final age = savedAt is DateTime ? DateTime.now().difference(savedAt) : null;
-  if (age != null && !age.isNegative && age <= _lifetime) {
+  if (age != null &&
+      !age.isNegative &&
+      age <= _lifetime &&
+      (profile.isEmpty || box?.get('${key}_profile') == profile)) {
     final cached = decodeHomePreview(box?.get(key), category, taste);
     if (cached != null) return cached;
   }
+  if (profile.isNotEmpty) return null;
   final seeds = editorialHomeSongs(category);
   final reviewedDurations = {
     for (final (id, _, _, _, seconds) in malayalamStartupPicks) id: seconds,
@@ -97,35 +105,46 @@ EchoDiscoveryFeed? openHomeStartupSession(
   HomeCategory category,
   HomeTaste taste, {
   required void Function(Object) onError,
+  String profile = '',
 }) {
   final box = Hive.isBoxOpen('cache') ? Hive.box('cache') : null;
   if (box == null) return null;
-  final key = _slotsKey(category);
+  final key = _slotsKey(category, profile);
   final raw = box.get(key);
-  final slots = raw is Map ? raw : const {};
-  final firstOpen = _openedCategories.add(category);
+  final slots = raw is Map && (profile.isEmpty || raw['profile'] == profile)
+      ? raw
+      : const {};
+  final firstOpen = _openedCategories.add(key);
   final next = firstOpen
       ? decodeHomePreview(slots['next'], category, taste)
       : null;
   if (next != null && next.songs.length == homeStartupBatchSize) {
     // Hive exposes the new value immediately. Both slots are swapped in one
     // record so a failed write cannot delete the previous usable batch.
-    unawaited(box.put(key, {'current': slots['next']}).catchError(onError));
+    unawaited(
+      box
+          .put(key, {'profile': profile, 'current': slots['next']})
+          .catchError(onError),
+    );
     return next;
   }
   if (slots['current'] != null) {
     final current = decodeHomePreview(slots['current'], category, taste);
     if (current != null) return current;
   }
-  final savedAt = box.get('${_key(category)}_date');
-  if (savedAt is! DateTime) return null;
-  return decodeHomePreview(box.get(_key(category)), category, taste);
+  final savedAt = box.get('${_key(category, profile)}_date');
+  if (savedAt is! DateTime ||
+      (profile.isNotEmpty &&
+          box.get('${_key(category, profile)}_profile') != profile))
+    return null;
+  return decodeHomePreview(box.get(_key(category, profile)), category, taste);
 }
 
-bool hasStagedHomeStartupBatch(HomeCategory category) {
+bool hasStagedHomeStartupBatch(HomeCategory category, {String profile = ''}) {
   if (!Hive.isBoxOpen('cache')) return false;
-  final raw = Hive.box('cache').get(_slotsKey(category));
+  final raw = Hive.box('cache').get(_slotsKey(category, profile));
   return raw is Map &&
+      (profile.isEmpty || raw['profile'] == profile) &&
       decodeHomePreview(
             raw['next'],
             category,
@@ -142,16 +161,19 @@ Future<bool> stageHomeStartupBatch(
   HomeCategory category,
   Iterable<Map> candidates, {
   required EchoDiscoveryFeed? current,
+  String profile = '',
   required Set<String> exclude,
   List<MusicAlbum> releases = const [],
   List<(MusicArtist, Map)> artists = const [],
 }) async {
   if (!Hive.isBoxOpen('cache')) return false;
   final box = Hive.box('cache');
-  final key = _slotsKey(category);
+  final key = _slotsKey(category, profile);
   final raw = box.get(key);
-  final slots = raw is Map ? raw : const {};
-  if (hasStagedHomeStartupBatch(category)) return false;
+  final slots = raw is Map && (profile.isEmpty || raw['profile'] == profile)
+      ? raw
+      : const {};
+  if (hasStagedHomeStartupBatch(category, profile: profile)) return false;
   final seen = {...exclude, ...homeStartupTrackIds(current?.songs ?? const [])};
   final songs = candidates
       .where(isCleanMusicMap)
@@ -164,6 +186,7 @@ Future<bool> stageHomeStartupBatch(
       .toList(growable: false);
   if (songs.length != homeStartupBatchSize) return false;
   await box.put(key, {
+    'profile': profile,
     if (slots['current'] != null)
       'current': slots['current']
     else if (current != null)
@@ -181,11 +204,17 @@ Future<bool> stageHomeStartupBatch(
   return true;
 }
 
-Future<void> saveHomeStartupPreview(EchoDiscoveryFeed feed) async {
+Future<void> saveHomeStartupPreview(
+  EchoDiscoveryFeed feed, {
+  String profile = '',
+}) async {
   if (!Hive.isBoxOpen('cache') || feed.songs.isEmpty) return;
-  final key = _key(feed.category);
-  await Hive.box('cache')
-      .putAll({key: encodeHomePreview(feed), '${key}_date': DateTime.now()});
+  final key = _key(feed.category, profile);
+  await Hive.box('cache').putAll({
+    key: encodeHomePreview(feed),
+    '${key}_date': DateTime.now(),
+    if (profile.isNotEmpty) '${key}_profile': profile,
+  });
 }
 
 Map<String, Object> encodeHomePreview(EchoDiscoveryFeed feed) => {
@@ -216,6 +245,8 @@ const _trackFields = {
   'category',
   'homeLanguage',
   'homeMood',
+  'fridayTrackLanguage',
+  'fridayTrackStyle',
   'homeSourceCategory',
   'image',
   'lowResImage',

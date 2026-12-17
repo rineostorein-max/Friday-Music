@@ -3,6 +3,7 @@
 import 'package:musify/services/common_services.dart'
     show userLikedSongsList, userRecentlyPlayed;
 import 'package:musify/services/home_discovery_policy.dart';
+import 'package:musify/services/friday_taste_pair.dart';
 import 'package:musify/services/listening_completion_profile.dart';
 import 'package:musify/services/settings_manager.dart' show wrappedEnabled;
 import 'package:hive_ce/hive_ce.dart';
@@ -75,7 +76,7 @@ Map<String, dynamic> tagCatalogTaste(
   } else if (moods.isEmpty && queryMoods.length == 1) {
     song['homeMood'] = queryMoods.single;
   }
-  return song;
+  return withFridayTrackPair(song, originalEvidence: evidence, query: query);
 }
 
 String? preferenceCatalogQuery(RecommendationSignals signals) {

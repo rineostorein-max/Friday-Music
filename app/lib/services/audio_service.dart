@@ -76,10 +76,12 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   MusifyAudioHandler({
     NextSongLoader recommendNext = getSimilarSong,
     PlaybackUrlLoader loadPlaybackUrl = fetchSongStreamUrl,
+    Future<bool> Function(Map) restoreLocalArtwork = ensureLocalFileArtwork,
     AudioPlayer? player,
     bool? useDesktopPlaybackIntents,
   }) : _recommendNext = recommendNext,
        _loadPlaybackUrl = loadPlaybackUrl,
+       _restoreLocalArtwork = restoreLocalArtwork,
        _useDesktopPlaybackIntents =
            useDesktopPlaybackIntents ?? isDesktopPlatform {
     final androidEqualizer = isAndroidPlatform ? AndroidEqualizer() : null;
@@ -129,6 +131,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   late final AndroidAutoBrowser _androidAutoBrowser;
   final NextSongLoader _recommendNext;
   final PlaybackUrlLoader _loadPlaybackUrl;
+  final Future<bool> Function(Map) _restoreLocalArtwork;
+  final _pendingLocalArtwork = <String, Future<bool>>{};
   final bool _useDesktopPlaybackIntents;
   final _pendingNextSongs = <int, Future<Map<String, dynamic>?>>{};
   AndroidEqualizerProfile? _equalizerProfile;
@@ -2168,6 +2172,35 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     }
   }
 
+  Future<void> _restoreCurrentLocalArtwork(
+    String id,
+    AudioSource source,
+  ) async {
+    final file = localFileById(id);
+    if (file == null || localFileArtworkPath(file) == null) return;
+    try {
+      final restored = await _pendingLocalArtwork.putIfAbsent(
+        id,
+        () => Future<bool>.sync(() => _restoreLocalArtwork(file))
+            .whenComplete(() {
+              _pendingLocalArtwork.remove(id);
+            }),
+      );
+      final current = mediaItem.valueOrNull;
+      if (restored &&
+          identical(source, audioPlayer.audioSource) &&
+          current?.extras?['ytid'] == id) {
+        mediaItem.add(
+          current!.copyWith(
+            extras: {...?current.extras, 'localArtworkRestored': true},
+          ),
+        );
+      }
+    } on Object {
+      // Cover recovery is optional and must never fail an audible track.
+    }
+  }
+
   Future<_PlaybackSource?> _resolvePlaybackSource(Map songData) async {
     final id = songData['ytid'];
     if (id is String && isLocalSongId(id)) {
@@ -2175,7 +2208,6 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       if (file == null) return null;
       final source = localFileSourcePath(file);
       if (source == null || !await isLocalFileAvailable(source)) return null;
-      await ensureLocalFileArtwork(file);
       songData['audioPath'] = source;
       songData['hasLocalArtwork'] = file['hasLocalArtwork'];
       return _PlaybackSource(songUrl: source, isOffline: true);
@@ -2445,6 +2477,10 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
           ? playWhenReady
           : _queuePlayWhenReady;
       if (startPlayback) _startNativePlayback(track);
+      final localId = song['ytid'];
+      if (localId is String && isLocalSongId(localId)) {
+        unawaited(_restoreCurrentLocalArtwork(localId, audioSource));
+      }
       _recordTasteOnPlayback(audioPlayer.playerState);
       _history.noteLoaded(song);
       unawaited(updateRecentlyPlayed(song['ytid'], songFallback: song));

@@ -24,6 +24,7 @@ import 'dart:io';
 import 'package:audio_service/audio_service.dart';
 import 'package:musify/services/common_services.dart';
 import 'package:musify/services/local_files_service.dart';
+import 'package:musify/utilities/friday_list_artwork.dart';
 import 'package:musify/utilities/media_duration.dart';
 
 Map mediaItemToMap(MediaItem mediaItem) {
@@ -56,14 +57,15 @@ MediaItem mapToMediaItem(Map song) {
       : <String, dynamic>{};
 
   final highRes = song['highResImage']?.toString();
+  final lowRes = listArtworkUrl(song['lowResImage']) ?? listArtworkUrl(highRes);
   final artworkPath = local
       ? localFileArtworkPath(song)
       : offlineSong['artworkPath']?.toString();
   final artUri = artworkPath != null
       ? Uri.file(artworkPath)
-      : local || highRes == null || highRes.isEmpty
+      : local || lowRes == null
       ? null
-      : Uri.tryParse(highRes);
+      : Uri.tryParse(lowRes);
 
   return MediaItem(
     id: (song['id'] ?? song['ytid'] ?? '').toString(),
@@ -91,15 +93,22 @@ MediaItem mapToMediaItem(Map song) {
 }
 
 /// Supplies a native path for local files and the URL for online artwork.
-String? mediaItemArtworkSource(MediaItem item) {
+String? mediaItemArtworkSource(MediaItem item, {bool fullResolution = false}) {
   final uri = item.artUri;
-  if (uri == null || uri.toString().isEmpty) return null;
-  if (uri.scheme == 'file') {
+  if (uri?.scheme == 'file') {
     final path = item.extras?['artWorkPath'];
     if (path is String && path.isNotEmpty) return path;
-    return uri.toFilePath(windows: Platform.isWindows);
+    return uri!.toFilePath(windows: Platform.isWindows);
   }
-  return uri.toString();
+  final highRes = item.extras?['highResImage'];
+  if (fullResolution &&
+      !isLocalSongId(item.extras?['ytid']) &&
+      highRes is String &&
+      highRes.trim().isNotEmpty) {
+    return highRes;
+  }
+  if (uri == null || uri.toString().isEmpty) return null;
+  return listArtworkUrl(uri.toString());
 }
 
 /// Compares two Duration objects with tolerance for minor differences.
