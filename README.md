@@ -6,6 +6,8 @@
 
 <p align="center"><a href="https://rineostorein-max.github.io/FridayMusicApp/">Official website</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/download/v14.2.2/Friday-Music.apk">Download APK</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/tag/v14.2.2">v14.2.2</a></p>
 
+> **Latest release source:** [Browse Friday Music v16.3.7](https://github.com/rineostorein-max/Friday-Music/tree/release/16.3.7). The `main` branch is older.
+
 ## Features
 
 - **Home:** Discover music with category filters, Friday Music Selects, and Quick picks.
