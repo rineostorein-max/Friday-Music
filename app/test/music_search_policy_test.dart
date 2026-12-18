@@ -498,7 +498,11 @@ void main() {
       scrollable: scrollView,
     );
     expect(find.text('Rap 26'), findsOneWidget);
-    expect(find.text('Unrelated Jazz'), findsNothing);
+    expect(find.text('Unrelated Jazz'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Unrelated Jazz')).dy,
+      lessThan(tester.getTopLeft(find.text('Rap 26')).dy),
+    );
     expect(find.text('Rap 25'), findsOneWidget);
     expect(cursors.take(2), [null, 'next']);
     await tester.pumpWidget(const SizedBox.shrink());
