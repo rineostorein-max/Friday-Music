@@ -14,18 +14,9 @@
 - **Library:** Manage playlists, liked songs, and recently played tracks.
 - **Offline Songs:** Find and play tracks saved on your device.
 
-## Gallery
-
-<p align="center">
-<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-home.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-home-thumb.webp" alt="Home and Quick picks" width="155"></a>
-<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-player.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-player-thumb.webp" alt="Now playing" width="155"></a>
-<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-search.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-search-thumb.webp" alt="Search" width="155"></a>
-<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-settings.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-settings-thumb.webp" alt="Settings" width="155"></a>
-</p>
-
 ## Browse the source
 
-The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code. The [v16.3.7 source tag](https://github.com/rineostorein-max/Friday-Music/tree/v16.3.7) is the exact source snapshot for the published APK.
+The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code. The app code here matches the v16.3.7 APK release source. See the [Android build workflow](.github/workflows/build-apk.yml) for the Flutter version, test commands, and APK build steps.
 
 | Area | Files |
 | --- | --- |
@@ -40,4 +31,4 @@ The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code. T
 
 ## License and attribution
 
-Friday Music is based on [Musify](https://github.com/gokadzev/Musify), which credits [Harsh-23/Musify](https://github.com/Harsh-23/Musify) as its original inspiration. Upstream code: Copyright © 2026 Valeri Gokadze and contributors. See the included [GNU General Public License](app/LICENSE). The album art visible in the screenshots belongs to its respective rights holders.
+Friday Music is based on [Musify](https://github.com/gokadzev/Musify), which credits [Harsh-23/Musify](https://github.com/Harsh-23/Musify) as its original inspiration. Upstream code: Copyright © 2026 Valeri Gokadze and contributors. See the included [GNU General Public License](app/LICENSE). Album art belongs to its respective rights holders.
