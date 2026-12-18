@@ -293,173 +293,217 @@ void main() {
     },
   );
 
-  testWidgets(
-    'blocked searches show No results found without contacting catalog',
-    (tester) async {
-      final storage = await tester.runAsync(() async {
-        final dir = await Directory.systemTemp.createTemp('lokify-search-');
-        Hive.init(dir.path);
-        await Hive.openBox<dynamic>('user');
-        return dir;
-      });
-      addTearDown(() async {
-        await Hive.close();
-        await storage!.delete(recursive: true);
-      });
-      final queries = <String>[];
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: SearchPage(
-            loadSongs: (query) async {
-              queries.add(query);
-              return [];
-            },
-          ),
-        ),
+  test(
+    'provider-ranked mode keeps official songs without duration limits',
+    () async {
+      final transport = YoutubeHttpClient(
+        MockClient((request) async {
+          expect(
+            (jsonDecode(request.body) as Map)['query'],
+            'Islamic Arabic songs',
+          );
+          return http.Response(
+            jsonEncode({
+              'items': [
+                _row(
+                  '10000000000',
+                  type: 'MUSIC_VIDEO_TYPE_OMV',
+                  duration: '0:53',
+                ),
+                _row('20000000000', duration: 'not shown'),
+                _row(
+                  '30000000000',
+                  type: 'MUSIC_VIDEO_TYPE_UGC',
+                  title: 'Daily vlog',
+                ),
+                _row(
+                  '40000000000',
+                  type: 'MUSIC_VIDEO_TYPE_SHORTS',
+                  title: 'Short',
+                ),
+                _row('50000000000', type: null),
+                _row('60000000000', duration: '1:01:00'),
+              ],
+              'nextContinuationData': {'continuation': 'next'},
+            }),
+            200,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+            request: request,
+          );
+        }),
       );
-      await tester.pumpAndSettle();
-      final field = find.byType(TextField);
-      await tester.enterText(field, 'full-movie');
-      await tester.pumpAndSettle();
-      expect(find.text('No results found'), findsOneWidget);
-      await tester.testTextInput.receiveAction(TextInputAction.search);
-      await tester.pumpAndSettle();
-      expect(queries, isEmpty);
-      await tester.enterText(field, 'Mov');
-      await tester.pump(const Duration(milliseconds: 200));
-      await tester.enterText(field, 'Movie song');
-      await tester.pump(const Duration(milliseconds: 299));
-      expect(queries, isEmpty);
-      final search = tester.widget<CustomSearchBar>(
-        find.byType(CustomSearchBar),
+      addTearDown(transport.close);
+      final page = await MusicClient(transport).searchDiscoverySongsPage(
+        'Islamic Arabic songs',
+        preserveProviderSongs: true,
+        maxTracks: null,
       );
-      await tester.runAsync(() async {
-        final box = Hive.box<dynamic>('user');
-        final written = box.watch(key: 'searchHistory').first;
-        search.onSubmitted('Movie song');
-        await written.timeout(const Duration(seconds: 3));
-        await box.flush();
-      });
-      await tester.pumpAndSettle();
-      expect(queries, ['Movie song']);
-      await tester.pumpWidget(const SizedBox.shrink());
+      expect(page.tracks.map((track) => track.id.value), [
+        '10000000000',
+        '20000000000',
+        '60000000000',
+      ]);
+      expect(page.continuation, 'next');
     },
   );
 
-  testWidgets(
-    'rap results reject unrelated rows and append a provider continuation',
-    (tester) async {
-      final storage = await tester.runAsync(() async {
-        final dir = await Directory.systemTemp.createTemp(
-          'lokify-paged-search-',
-        );
-        Hive.init(dir.path);
-        for (final name in ['user', 'settings', 'userNoBackup', 'cache']) {
-          await Hive.openBox<dynamic>(name);
-        }
-        return dir;
-      });
-      addTearDown(() async {
-        await Hive.close();
-        await storage!.delete(recursive: true);
-      });
-      tester.view.physicalSize = const Size(430, 600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      final cursors = <String?>[];
-      final next = Completer<MusicSearchPage>();
-      searchHistoryNotifier.value = ['Rap keyword from history'];
-      Map track(int number) => {
-        'ytid': '$number',
-        'title': 'Rap $number',
-        'artist': 'Artist',
-        'duration': 180,
-      };
-      await tester.pumpWidget(
-        MaterialApp(
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: SearchPage(
-            loadPage: (_, cursor) async {
-              cursors.add(cursor);
-              return cursor == null
-                  ? MusicSearchPage([
-                      {...track(0), 'title': 'Unrelated Ballad'},
-                      for (var i = 1; i <= 25; i++) track(i),
-                    ], cursor: 'next')
-                  : next.future;
-            },
-          ),
+  testWidgets('interactive query reaches provider unchanged after debounce', (
+    tester,
+  ) async {
+    final storage = await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('lokify-search-');
+      Hive.init(dir.path);
+      await Hive.openBox<dynamic>('user');
+      return dir;
+    });
+    addTearDown(() async {
+      await Hive.close();
+      await storage!.delete(recursive: true);
+    });
+    final queries = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SearchPage(
+          loadSongs: (query) async {
+            queries.add(query);
+            return [];
+          },
         ),
-      );
-      expect(find.text('Rap keyword from history'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Rap');
-      await tester.pump();
-      expect(find.text('Rap keyword from history'), findsNothing);
-      final search = tester.widget<CustomSearchBar>(
-        find.byType(CustomSearchBar),
-      );
-      await tester.runAsync(() async {
-        final box = Hive.box<dynamic>('user');
-        final written = box.watch(key: 'searchHistory').first;
-        search.onSubmitted('Rap');
-        await written.timeout(const Duration(seconds: 3));
-        await box.flush();
-      });
-      await tester.pumpAndSettle();
-      expect(find.text('Rap 1'), findsOneWidget);
-      expect(find.text('Unrelated Ballad'), findsNothing);
-      final scrollView = find
-          .descendant(
-            of: find.byKey(const ValueKey('music-search-scroll')),
-            matching: find.byType(Scrollable),
-          )
-          .first;
-      final position = tester.state<ScrollableState>(scrollView).position;
-      position.jumpTo(position.maxScrollExtent * .50);
-      await tester.pump();
-      expect(cursors, [null]);
-      position.jumpTo(position.maxScrollExtent * .64);
-      await tester.pump();
-      expect(cursors, [null, 'next']);
-      position.jumpTo(position.maxScrollExtent);
-      await tester.pump();
-      expect(find.text('Loading songs…'), findsOneWidget);
-      expect(find.byType(LinearProgressIndicator), findsOneWidget);
-      next.complete(
-        MusicSearchPage([
-          track(25),
-          {...track(27), 'title': 'Unrelated Jazz'},
-          track(26),
-        ]),
-      );
-      await tester.pump();
-      await tester.pump();
-      expect(find.text('Loading songs…'), findsNothing);
-      position.jumpTo(position.maxScrollExtent * .64);
-      await tester.pump();
-      await tester.scrollUntilVisible(
-        find.text('Rap 20'),
-        300,
-        scrollable: scrollView,
-      );
-      expect(find.text('Rap 20'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('Rap 26'),
-        300,
-        scrollable: scrollView,
-      );
-      expect(find.text('Rap 26'), findsOneWidget);
-      expect(find.text('Unrelated Jazz'), findsNothing);
-      expect(find.text('Rap 25'), findsOneWidget);
-      expect(cursors.take(2), [null, 'next']);
-      await tester.pumpWidget(const SizedBox.shrink());
-      // Song titles can schedule a delayed marquee start; drain that delay
-      // after disposal so it cannot outlive the fake widget-test clock.
-      await tester.pump(const Duration(seconds: 2));
-    },
-  );
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.enterText(field, 'Mov');
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.enterText(field, 'Movie song');
+    await tester.pump(const Duration(milliseconds: 299));
+    expect(queries, isEmpty);
+    final search = tester.widget<CustomSearchBar>(find.byType(CustomSearchBar));
+    await tester.runAsync(() async {
+      final box = Hive.box<dynamic>('user');
+      final written = box.watch(key: 'searchHistory').first;
+      search.onSubmitted('Movie song');
+      await written.timeout(const Duration(seconds: 3));
+      await box.flush();
+    });
+    await tester.pumpAndSettle();
+    expect(queries, ['Movie song']);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('song rows stay in provider order and append a continuation', (
+    tester,
+  ) async {
+    final storage = await tester.runAsync(() async {
+      final dir = await Directory.systemTemp.createTemp('lokify-paged-search-');
+      Hive.init(dir.path);
+      for (final name in ['user', 'settings', 'userNoBackup', 'cache']) {
+        await Hive.openBox<dynamic>(name);
+      }
+      return dir;
+    });
+    addTearDown(() async {
+      await Hive.close();
+      await storage!.delete(recursive: true);
+    });
+    tester.view.physicalSize = const Size(430, 600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final cursors = <String?>[];
+    final next = Completer<MusicSearchPage>();
+    searchHistoryNotifier.value = ['Rap keyword from history'];
+    Map track(int number) => {
+      'ytid': '$number',
+      'title': 'Rap $number',
+      'artist': 'Artist',
+      'duration': 180,
+    };
+    await tester.pumpWidget(
+      MaterialApp(
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: SearchPage(
+          loadPage: (_, cursor) async {
+            cursors.add(cursor);
+            return cursor == null
+                ? MusicSearchPage([
+                    {...track(0), 'title': 'Unrelated Ballad'},
+                    for (var i = 1; i <= 25; i++) track(i),
+                  ], cursor: 'next')
+                : next.future;
+          },
+        ),
+      ),
+    );
+    expect(find.text('Rap keyword from history'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'Rap');
+    await tester.pump();
+    expect(find.text('Rap keyword from history'), findsNothing);
+    final search = tester.widget<CustomSearchBar>(find.byType(CustomSearchBar));
+    await tester.runAsync(() async {
+      final box = Hive.box<dynamic>('user');
+      final written = box.watch(key: 'searchHistory').first;
+      search.onSubmitted('Rap');
+      await written.timeout(const Duration(seconds: 3));
+      await box.flush();
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Rap 1'), findsOneWidget);
+    expect(find.text('Unrelated Ballad'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Unrelated Ballad')).dy,
+      lessThan(tester.getTopLeft(find.text('Rap 1')).dy),
+    );
+    final scrollView = find
+        .descendant(
+          of: find.byKey(const ValueKey('music-search-scroll')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final position = tester.state<ScrollableState>(scrollView).position;
+    position.jumpTo(position.maxScrollExtent * .50);
+    await tester.pump();
+    expect(cursors, [null]);
+    position.jumpTo(position.maxScrollExtent * .64);
+    await tester.pump();
+    expect(cursors, [null, 'next']);
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pump();
+    expect(find.text('Loading songs…'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    next.complete(
+      MusicSearchPage([
+        track(25),
+        {...track(27), 'title': 'Unrelated Jazz'},
+        track(26),
+      ]),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Loading songs…'), findsNothing);
+    position.jumpTo(position.maxScrollExtent * .64);
+    await tester.pump();
+    await tester.scrollUntilVisible(
+      find.text('Rap 20'),
+      300,
+      scrollable: scrollView,
+    );
+    expect(find.text('Rap 20'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Rap 26'),
+      300,
+      scrollable: scrollView,
+    );
+    expect(find.text('Rap 26'), findsOneWidget);
+    expect(find.text('Unrelated Jazz'), findsNothing);
+    expect(find.text('Rap 25'), findsOneWidget);
+    expect(cursors.take(2), [null, 'next']);
+    await tester.pumpWidget(const SizedBox.shrink());
+    // Song titles can schedule a delayed marquee start; drain that delay
+    // after disposal so it cannot outlive the fake widget-test clock.
+    await tester.pump(const Duration(seconds: 2));
+  });
 }

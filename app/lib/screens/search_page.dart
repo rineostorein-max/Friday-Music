@@ -71,7 +71,7 @@ class SearchPage extends StatefulWidget {
   const SearchPage({
     super.key,
     this.loadSongs,
-    this.loadPage = fetchMusicSearchPage,
+    this.loadPage = fetchProviderRankedSearchPage,
     this.loadDiscoverySongs,
     this.readTasteProfile,
   });
@@ -191,7 +191,7 @@ class _SearchPageState extends State<SearchPage> {
   void _loadDiscovery() {
     if (_discovering ||
         (widget.loadDiscoverySongs == null &&
-            (widget.loadPage != fetchMusicSearchPage ||
+            (widget.loadPage != fetchProviderRankedSearchPage ||
                 widget.loadSongs != null ||
                 !Hive.isBoxOpen('settings') ||
                 offlineMode.value))) {
@@ -314,7 +314,7 @@ class _SearchPageState extends State<SearchPage> {
     _queryTimer?.cancel();
     final query = value.trim();
     if (_session != null && _activeQuery == query) return;
-    if (query.isEmpty || isBlockedVocalSearch(query)) {
+    if (query.isEmpty) {
       unawaited(_search(query));
       return;
     }
@@ -373,29 +373,23 @@ class _SearchPageState extends State<SearchPage> {
       _queueDiscovery();
       return;
     }
-    if (isBlockedVocalSearch(query)) return;
 
     final legacy = widget.loadSongs;
     final client = _searchClient =
-        legacy == null && widget.loadPage == fetchMusicSearchPage
+        legacy == null && widget.loadPage == fetchProviderRankedSearchPage
         ? YoutubeMusicExplode()
         : null;
     final MusicSearchPageLoader load;
     if (client != null) {
       load = (query, cursor) =>
-          fetchMusicSearchPage(query, cursor, client: client.music);
+          fetchProviderRankedSearchPage(query, cursor, client: client.music);
     } else if (legacy != null) {
       load = (query, _) async =>
           MusicSearchPage((await legacy(query)).whereType<Map>().toList());
     } else {
       load = widget.loadPage;
     }
-    _session = MusicSearchSession(
-      query,
-      load,
-      refinements: legacy == null,
-      profile: _readProfile(),
-    );
+    _session = MusicSearchSession(query, load, preserveProviderOrder: true);
     _saveToHistory(query);
     recordFridaySearchQuery(query);
     await _loadNext();
@@ -570,12 +564,7 @@ class _SearchPageState extends State<SearchPage> {
         final items = history
             .whereType<String>()
             .map((query) => query.trim())
-            .where(
-              (query) =>
-                  query.isNotEmpty &&
-                  !isBlockedVocalSearch(query) &&
-                  seen.add(query.toLowerCase()),
-            )
+            .where((query) => query.isNotEmpty && seen.add(query.toLowerCase()))
             .take(_maxHistoryItems)
             .toList();
         if (items.isEmpty) return const SizedBox.shrink();

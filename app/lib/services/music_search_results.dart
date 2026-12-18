@@ -22,17 +22,35 @@ typedef MusicSearchPageLoader = Future<MusicSearchPage> Function(
   String? cursor,
 );
 
+Future<MusicSearchPage> fetchProviderRankedSearchPage(
+  String query,
+  String? cursor, {
+  MusicClient? client,
+}) => fetchMusicSearchPage(
+  query,
+  cursor,
+  client: client,
+  preserveProviderOrder: true,
+);
+
 Future<MusicSearchPage> fetchMusicSearchPage(
   String query,
   String? cursor, {
   MusicClient? client,
+  bool preserveProviderOrder = false,
 }) async {
-  if (query.isEmpty || isBlockedVocalSearch(query)) {
+  if (query.isEmpty ||
+      (!preserveProviderOrder && isBlockedVocalSearch(query))) {
     return const MusicSearchPage([]);
   }
   if (offlineMode.value) throw StateError('Music search is offline');
   final page = await (client ?? ytMusicClient.music)
-      .searchDiscoverySongsPage(query, continuation: cursor, maxTracks: null)
+      .searchDiscoverySongsPage(
+        query,
+        continuation: cursor,
+        maxTracks: null,
+        preserveProviderSongs: preserveProviderOrder,
+      )
       .timeout(const Duration(seconds: 11));
   recordFridayMusicReachability();
   final songs = <Map<String, dynamic>>[];
@@ -45,6 +63,15 @@ Future<MusicSearchPage> fetchMusicSearchPage(
             .toList(growable: false) ??
         const <String>[];
     final providerType = page.trackTypes[id];
+    if (preserveProviderOrder) {
+      songs.add({
+        ...returnSongLayout(0, track),
+        'title': track.title,
+        'artist': track.author,
+        if (album != null) 'movie': album,
+      });
+      continue;
+    }
     if (!youtubeMusicId.hasMatch(id) ||
         !isMusicSearchCandidate(
           title: track.title,
@@ -73,6 +100,9 @@ Future<MusicSearchPage> fetchMusicSearchPage(
         'searchEvidence': '${track.title} ${track.author} ${track.description}',
       }, evidence: track.description),
     );
+  }
+  if (preserveProviderOrder) {
+    return MusicSearchPage(songs, cursor: page.continuation);
   }
   // Keep the provider's relative order within each priority tier.
   final order = songs.indexed.toList()
@@ -303,8 +333,13 @@ class MusicSearchSession {
     String query,
     this._load, {
     this.refinements = true,
+    this.preserveProviderOrder = false,
     this.profile = const SearchTasteProfile(),
   }) : _intent = _MusicSearchIntent(query.trim()) {
+    if (preserveProviderOrder) {
+      _queries = _intent.original.isEmpty ? [] : [_intent.original];
+      return;
+    }
     final additions =
         _intent.anchors.isEmpty &&
             (_intent.languages.isEmpty ||
@@ -323,6 +358,7 @@ class MusicSearchSession {
   final _MusicSearchIntent _intent;
   final MusicSearchPageLoader _load;
   final bool refinements;
+  final bool preserveProviderOrder;
   final SearchTasteProfile profile;
   late final List<String> _queries;
   final _ids = <String>{};
@@ -389,14 +425,18 @@ class MusicSearchSession {
           for (final song in page.songs)
             if (song['ytid'] case final String id)
               if (id.isNotEmpty &&
-                  _intent.accepts(song, refinement: refinement) &&
-                  (!refinement || !profile.alreadyKnown(song)) &&
+                  (preserveProviderOrder ||
+                      (_intent.accepts(song, refinement: refinement) &&
+                          (!refinement || !profile.alreadyKnown(song)))) &&
                   _ids.add(id))
                 song,
         ];
         if (added.isNotEmpty) {
           batch.addAll([
-            for (final song in profile.order(added, query: _intent.original))
+            for (final song
+                in preserveProviderOrder
+                    ? added
+                    : profile.order(added, query: _intent.original))
               Map.of(song)..remove('searchEvidence'),
           ]);
           // Return a short last exact page before trying query refinements.

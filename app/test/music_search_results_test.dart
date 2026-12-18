@@ -11,6 +11,34 @@ Map<String, Object> song(String id, String title, {String evidence = ''}) => {
 };
 
 void main() {
+  test('interactive search takes the exact query and provider order', () async {
+    final calls = <(String, String?)>[];
+    for (final query in [
+      'Malayalam melody',
+      'Islamic Arabic songs',
+      'Trending songs',
+      'instrumental',
+    ]) {
+      final session = MusicSearchSession(query, (q, cursor) async {
+        calls.add((q, cursor));
+        return cursor == null
+            ? MusicSearchPage([
+                song('z', 'Track without any tags'),
+                {...song('a', 'Official Audio'), 'genre': 'melody'},
+              ], cursor: 'next')
+            : MusicSearchPage([
+                song('z', 'Duplicate'),
+                song('b', 'Another recording'),
+              ]);
+      }, preserveProviderOrder: true);
+      expect((await session.loadNext()).map((row) => row['ytid']), ['z', 'a']);
+      expect((await session.loadNext()).map((row) => row['ytid']), ['b']);
+      expect(session.hasMore, isFalse);
+      expect(calls, [(query, null), (query, 'next')]);
+      calls.clear();
+    }
+  });
+
   test('a transport aborted after session close is ignored', () async {
     final pending = Completer<MusicSearchPage>();
     final session = MusicSearchSession('Song A', (_, _) => pending.future);

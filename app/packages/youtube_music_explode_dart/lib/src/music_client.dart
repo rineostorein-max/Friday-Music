@@ -437,9 +437,9 @@ class MusicClient {
       monthlyListeners: _runsText(header?.getMap('monthlyListenerCount')),
       topSongs: _parseTopSongs(root, channelId: canonicalId, author: name),
       releases: await _collectDiscography(root),
-      relatedArtists: _collectRelatedArtists(root)
-          .where((artist) => artist.id != canonicalId)
-          .toList(),
+      relatedArtists: _collectRelatedArtists(
+        root,
+      ).where((artist) => artist.id != canonicalId).toList(),
     );
   }
 
@@ -571,6 +571,7 @@ class MusicClient {
     String region = 'IN',
     String? continuation,
     int? maxTracks = 30,
+    bool preserveProviderSongs = false,
   }) async {
     if (query.trim().isEmpty) return const DiscoverySongsPage([]);
     final root = await _discoveryRequest(
@@ -589,9 +590,9 @@ class MusicClient {
       root,
       'musicResponsiveListItemRenderer',
     )) {
-      // Fail closed if the provider returns a mixed feed despite the
-      // Songs filter. ATV marks an official audio track; a video ID alone
-      // can also belong to a trailer, a user upload or a livestream.
+      // Only catalog audio and official music videos qualify for interactive
+      // Search. Generic video, Shorts/reel and unknown types are not songs.
+      // Discovery keeps its original ATV-only policy.
       final watch = _trackWatchEndpoint(item);
       final type = watch
           ?.getMap('watchEndpointMusicSupportedConfigs')
@@ -601,7 +602,14 @@ class MusicClient {
       final itemId = item
           .getMap('playlistItemData')
           ?.getValue<String>('videoId');
-      if (type != 'MUSIC_VIDEO_TYPE_ATV' ||
+      final isReel =
+          item.getMap('navigationEndpoint')?.getMap('reelWatchEndpoint') !=
+          null;
+      final isCatalogSong =
+          type == 'MUSIC_VIDEO_TYPE_ATV' ||
+          (preserveProviderSongs && type == 'MUSIC_VIDEO_TYPE_OMV');
+      if (!isCatalogSong ||
+          (preserveProviderSongs && isReel) ||
           id == null ||
           !RegExp(r'^[A-Za-z0-9_-]{11}$').hasMatch(id) ||
           (itemId != null && itemId != id)) {
@@ -616,10 +624,11 @@ class MusicClient {
           (parts.length >= 2 ? _parseDuration(parts.last) : null);
       if (title == null ||
           title.isEmpty ||
-          artist.isEmpty ||
-          duration == null ||
-          duration < const Duration(seconds: 60) ||
-          duration > const Duration(minutes: 60)) {
+          (!preserveProviderSongs &&
+              (artist.isEmpty ||
+                  duration == null ||
+                  duration < const Duration(seconds: 60) ||
+                  duration > const Duration(minutes: 60)))) {
         continue;
       }
       tracks.putIfAbsent(
