@@ -195,21 +195,30 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
               builder: (context, _) {
                 // Freeze loaded top shelves for this edition. Otherwise new
                 // albums/artists above All Songs push the list down mid-swipe.
-                final live =
-                    catalog.length == 0 ||
-                        (!fetching && (feed?.songs.isNotEmpty ?? false))
-                    ? (feed?.songs.isNotEmpty == true
-                          ? feed
-                          : widget.startupPreview?.category == _category
-                          ? widget.startupPreview
-                          : feed)
-                    : EchoDiscoveryFeed(
-                        catalog.albums,
-                        catalog.songs.take(50).toList(growable: false),
-                        artists: catalog.artists,
-                        category: _category,
-                        taste: feed?.taste ?? const HomeTaste(),
-                      );
+                final preview = widget.startupPreview?.category == _category
+                    ? widget.startupPreview
+                    : null;
+                final frozen = !fetching && (feed?.songs.isNotEmpty ?? false)
+                    ? feed
+                    : null;
+                final live = EchoDiscoveryFeed(
+                  frozen?.releases.isNotEmpty == true
+                      ? frozen!.releases
+                      : catalog.albums.isNotEmpty
+                      ? catalog.albums
+                      : preview?.releases ?? const [],
+                  frozen?.songs ??
+                      (catalog.length == 0
+                          ? preview?.songs ?? const []
+                          : catalog.songs.take(50).toList(growable: false)),
+                  artists: frozen?.artists.isNotEmpty == true
+                      ? frozen!.artists
+                      : catalog.artists.isNotEmpty
+                      ? catalog.artists
+                      : preview?.artists ?? const [],
+                  category: _category,
+                  taste: feed?.taste ?? preview?.taste ?? const HomeTaste(),
+                );
                 return _buildSections(
                   context,
                   live,

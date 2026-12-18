@@ -2,7 +2,7 @@ name: Build Friday Music APK
 
 on:
   push:
-    branches: [main, release/16.2.2]
+    branches: [main, release/16.2.3]
     paths: ['.github/workflows/build-apk.yml', 'app/**']
   workflow_dispatch:
     inputs:
@@ -16,16 +16,16 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: v16.2.2
-  PREVIOUS_TAG: v16.2.1
+  TAG: v16.2.3
+  PREVIOUS_TAG: v16.2.2
   APK_NAME: Friday-Music.apk
-  VERSION_CODE: "1622"
-  VERSION_NAME: 16.2.2
+  VERSION_CODE: "1623"
+  VERSION_NAME: 16.2.3
   PACKAGE_ID: com.lokify.music.fridayx
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/16.2.2'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/release/16.2.3'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -48,7 +48,7 @@ jobs:
           STORE_PASSWORD: ${{ secrets.FRIDAY_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ vars.FRIDAY_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.FRIDAY_KEY_PASSWORD }}
-          PUBLISH: ${{ github.ref == 'refs/heads/release/16.2.2' || inputs.publish_release }}
+          PUBLISH: ${{ github.ref == 'refs/heads/release/16.2.3' || inputs.publish_release }}
         run: |
           set -euo pipefail
           umask 077
@@ -69,7 +69,7 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=Friday Music CI only'
             echo 'temporary=true' >> "$GITHUB_OUTPUT"
           else
-            echo "::error::Release requires the existing v16.2.1 signing key in GitHub Actions secrets."
+            echo "::error::Release requires the existing v16.2.2 signing key in GitHub Actions secrets."
             exit 1
           fi
           KEY_ALIAS=${KEY_ALIAS:-friday-music}
@@ -165,17 +165,17 @@ jobs:
 
   release:
     needs: build
-    if: github.ref == 'refs/heads/release/16.2.2' || inputs.publish_release
+    if: github.ref == 'refs/heads/release/16.2.3' || inputs.publish_release
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Require signing compatibility with v16.2.1
+      - name: Require signing compatibility with v16.2.2
         env:
           SAME_SIGNER: ${{ needs.build.outputs.same_signer }}
         run: |
           if [[ "$SAME_SIGNER" != true ]]; then
-            echo "::error::Not published: the signing certificate was not verified against v16.2.1."
+            echo "::error::Not published: the signing certificate was not verified against v16.2.2."
             exit 1
           fi
       - uses: actions/download-artifact@v4
@@ -194,6 +194,6 @@ jobs:
           if existing_tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null); then
             [[ "$existing_tag_sha" == "$GITHUB_SHA" ]] || { echo "::error::Tag already points to different source."; exit 1; }
           fi
-          notes="Search shows YouTube Music song results in provider order without local language or genre filters. Non-music videos are excluded. Home is unchanged."
+          notes="Home prepares songs, albums and artists while the large splash logo stays visible. All Songs keeps loading more as you scroll. Search is unchanged."
           gh release create "$TAG" "$APK_NAME" --repo "$GITHUB_REPOSITORY" \
             --latest=false --target "$GITHUB_SHA" --title "Friday Music $VERSION_NAME" --notes "$notes"

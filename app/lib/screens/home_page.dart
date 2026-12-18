@@ -81,7 +81,8 @@ class _HomePageState extends State<HomePage> {
         recentSongs: {..._ledger.songs, ...exclude},
         initialBatchSize: homeStartupBatchSize,
         pageBatchSize: 28,
-        initialTimeBudget: const Duration(seconds: 7),
+        initialTimeBudget: const Duration(seconds: 10),
+        prepareHomeShelves: true,
       );
 
   int _nextEdition() => advanceHomeDiscoveryEdition(
@@ -111,12 +112,25 @@ class _HomePageState extends State<HomePage> {
       return;
     }
     final before = catalog.length;
+    final hadShelves = catalog.hasStartupShelves;
     _loadingMore = true;
     try {
       await catalog.loadNext(retry: retry);
     } finally {
       if (mounted && identical(_catalog, catalog)) {
         _loadingMore = false;
+        if (!hadShelves && catalog.hasStartupShelves && catalog.length > 0) {
+          _rememberDiscovery(
+            EchoDiscoveryFeed(
+              catalog.albums,
+              catalog.songs.take(homeStartupBatchSize).toList(),
+              artists: catalog.artists,
+              category: _category,
+              taste: _listeningTaste(),
+            ),
+            catalog,
+          );
+        }
         _emptyPages = catalog.length > before ? 0 : _emptyPages + 1;
         // Recheck after layout: a short or empty provider page may leave
         // the viewport below the prefetch threshold without more scrolling.
@@ -181,6 +195,16 @@ class _HomePageState extends State<HomePage> {
     final taste = _listeningTaste();
     _resetCatalog(catalog, edition, category);
     await catalog.loadNext(initial: true);
+    // One short or incomplete provider pass is not a complete Home feed.
+    // Try a continuation before surrendering to the cached snapshot.
+    if (mounted &&
+        (edition == _discoveryEdition || identical(catalog, _refreshCatalog)) &&
+        (catalog.length == 0 || !catalog.hasStartupShelves) &&
+        catalog.hasMore) {
+      await catalog
+          .loadNext(retry: true)
+          .timeout(const Duration(seconds: 4), onTimeout: () {});
+    }
     if (!mounted ||
         (edition != _discoveryEdition &&
             !identical(catalog, _refreshCatalog))) {
@@ -247,8 +271,16 @@ class _HomePageState extends State<HomePage> {
     _backgroundCatalog = null;
     final category = _category;
     final edition = _discoveryEdition;
-    _nextBatchTimer = Timer(const Duration(seconds: 4), () {
-      unawaited(_prepareNextBatch(category, edition));
+    _nextBatchTimer = Timer(const Duration(seconds: 4), () async {
+      if (!mounted || _discoveryEdition != edition || _category != category) {
+        return;
+      }
+      if (!_catalog.hasStartupShelves &&
+          _catalog.hasMore &&
+          !offlineMode.value) {
+        await _loadMore(retry: true);
+      }
+      await _prepareNextBatch(category, edition);
     });
   }
 
@@ -352,6 +384,9 @@ class _HomePageState extends State<HomePage> {
               _visibleIds(result.songs).every(visible.contains))) {
         return;
       }
+      if (_catalog.hasStartupShelves && !candidate.hasStartupShelves) {
+        return;
+      }
       final old = _catalog;
       setState(() {
         _refreshCatalog = null;
@@ -416,7 +451,9 @@ class _HomePageState extends State<HomePage> {
           logger.log('Unable to swap Home batches', error: error),
     );
     _startupPreview =
-        cached ?? readHomeStartupPreview(_category, taste, profile: _profile);
+        cached ??
+        readHomeStartupPreview(_category, taste, profile: _profile) ??
+        readHomeStartupPreview(_category, taste);
     _catalog = _newCatalog();
     if (!promoted ||
         cached == null ||

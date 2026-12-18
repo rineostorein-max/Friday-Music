@@ -119,21 +119,31 @@ EchoDiscoveryFeed? openHomeStartupSession(
   final next = firstOpen
       ? decodeHomePreview(slots['next'], category, taste)
       : null;
+  final current = decodeHomePreview(slots['current'], category, taste);
   if (next != null && next.songs.length == homeStartupBatchSize) {
+    final promoted = EchoDiscoveryFeed(
+      next.releases.isNotEmpty ? next.releases : current?.releases ?? const [],
+      next.songs,
+      artists: next.artists.isNotEmpty
+          ? next.artists
+          : current?.artists ?? const [],
+      category: category,
+      taste: taste,
+    );
     // Hive exposes the new value immediately. Both slots are swapped in one
     // record so a failed write cannot delete the previous usable batch.
     unawaited(
       box
-          .put(key, {'profile': profile, 'current': slots['next']})
+          .put(key, {
+            'profile': profile,
+            'current': encodeHomePreview(promoted),
+          })
           .catchError(onError),
     );
     onPromoted?.call();
-    return next;
+    return promoted;
   }
-  if (slots['current'] != null) {
-    final current = decodeHomePreview(slots['current'], category, taste);
-    if (current != null) return current;
-  }
+  if (current != null) return current;
   final savedAt = box.get('${_key(category, profile)}_date');
   if (savedAt is! DateTime ||
       (profile.isNotEmpty &&

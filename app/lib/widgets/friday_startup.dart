@@ -116,7 +116,8 @@ class _FridayStartupGateState extends State<FridayStartupGate> {
             child: IgnorePointer(ignoring: _waitingForHome, child: widget.app),
           ),
         ),
-      if (!_initialized || _waitingForHome) const FridayStartupScreen(),
+      if (!_initialized || _waitingForHome)
+        const FridayStartupScreen(key: ValueKey('friday-launch-splash')),
     ],
   );
 }
@@ -144,9 +145,12 @@ class FridayStartupScreen extends StatelessWidget {
                   Center(
                     child: Image(
                       key: ValueKey('friday-startup-logo'),
-                      image: AssetImage('assets/icons/musify_icon.png'),
-                      width: 122,
-                      height: 122,
+                      // Same 288dp canvas and same foreground as Android 12+.
+                      image: AssetImage(
+                        'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_adaptive_fore.png',
+                      ),
+                      width: 288,
+                      height: 288,
                       fit: BoxFit.contain,
                       excludeFromSemantics: true,
                     ),

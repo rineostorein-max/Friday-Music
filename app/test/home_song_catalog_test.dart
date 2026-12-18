@@ -72,6 +72,54 @@ Map<String, Object?> searchRow(String id, String title) => {
 
 void main() {
   test(
+    'startup gathers real shelves even when the first song batch is full',
+    () async {
+      var calls = 0;
+      final catalog = HomeSongCatalog(
+        ledger: HomeSeenLedger(),
+        isOffline: () => false,
+        prepareHomeShelves: true,
+        initialBatchSize: 2,
+        loadPage: (query, _) async {
+          calls++;
+          final first = query.contains('preferred');
+          if (!first)
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          return DiscoverySongsPage(
+            first
+                ? [
+                    songFixture('11111111111', 'Malayalam Song One'),
+                    songFixture('22222222222', 'Malayalam Song Two'),
+                  ]
+                : [songFixture('33333333333', 'Malayalam Song Three')],
+            albums: first
+                ? const {}
+                : const {
+                    '33333333333': MusicAlbum('realAlbum', 'Malayalam Album'),
+                  },
+            artists: first
+                ? const {}
+                : const {
+                    '33333333333': [
+                      MusicArtist(id: 'realArtist', name: 'Malayalam Artist'),
+                    ],
+                  },
+          );
+        },
+      );
+      addTearDown(catalog.dispose);
+      catalog.reset(0, preferredQueries: ['preferred Malayalam songs']);
+      await catalog.loadNext(initial: true);
+      expect(calls, greaterThan(1));
+      expect(catalog.length, 2);
+      expect(catalog.hasStartupShelves, isTrue);
+      expect(catalog.albums.single.id, 'realAlbum');
+      expect(catalog.artists.single.$1.id, 'realArtist');
+      expect(catalog.hasMore, isTrue);
+    },
+  );
+
+  test(
     'Home keeps paging past 50 with stable dedup and reusable shelves',
     () async {
       final calls = <String?>[];

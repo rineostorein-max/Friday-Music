@@ -30,6 +30,7 @@ class HomeSongCatalog extends ChangeNotifier {
     this.recentSongs = const {},
     this.initialTimeBudget = const Duration(seconds: 15),
     this.initialBatchSize,
+    this.prepareHomeShelves = false,
     this.pageBatchSize,
   }) : _customPage = loadPage,
        _customTrending = loadTrending,
@@ -61,6 +62,8 @@ class HomeSongCatalog extends ChangeNotifier {
   final Set<String> recentSongs;
   final Duration initialTimeBudget;
   final int? initialBatchSize;
+  final bool prepareHomeShelves;
+  bool get hasStartupShelves => _albums.isNotEmpty && _artists.isNotEmpty;
   final int? pageBatchSize;
   final _pending = <(Map, MusicAlbum?, List<MusicArtist>)>[];
   final _albumSong = <String, Map>{};
@@ -142,6 +145,7 @@ class HomeSongCatalog extends ChangeNotifier {
       query,
       continuation: cursor,
       maxTracks: null,
+      preserveProviderSongs: prepareHomeShelves,
     );
     recordFridayMusicReachability();
     return page;
@@ -196,7 +200,12 @@ class HomeSongCatalog extends ChangeNotifier {
         ? _seedQueries
         : category.queries;
     if (pairedQueries.isNotEmpty) {
-      _queries = pairedQueries.keys.toList(growable: false);
+      _queries = <String>{
+        ...pairedQueries.keys,
+        // A sparse taste query must not starve the whole Home screen.
+        // Fallbacks stay in the selected language, not an unrelated taste.
+        if (prepareHomeShelves && category.isLanguage) ...seeds.take(5),
+      }.toList(growable: false);
     } else if (seeds.isEmpty) {
       _queries = noRepeat && category == HomeCategory.trending
           ? ['#trending']
@@ -340,6 +349,8 @@ class HomeSongCatalog extends ChangeNotifier {
 
   Future<void> loadNext({bool retry = false, bool initial = false}) async {
     final avoidRecent = initial && recentSongs.isNotEmpty;
+    final needsShelves = initial && prepareHomeShelves;
+    bool missingShelves() => needsShelves && !hasStartupShelves;
     if (_disposed || loading || !hasMore || (retryRequired && !retry)) return;
     if (!_hasQuery) {
       if (_deferredQueries.isNotEmpty) {
@@ -446,7 +457,10 @@ class HomeSongCatalog extends ChangeNotifier {
     try {
       for (
         var i = 0;
-        i < budget && _hasQuery && !_atSongLimit && added < target;
+        i < budget &&
+            _hasQuery &&
+            !_atSongLimit &&
+            (added < target || missingShelves());
         i++
       ) {
         final remaining = timeBudget - batchAge.elapsed;
@@ -502,7 +516,8 @@ class HomeSongCatalog extends ChangeNotifier {
           if (cursor != null && retriedFromFirstPage.add(query)) continue;
           _failedQueries.add(query);
           _advance();
-          if (added == 0 && failures >= 2 && primed.isEmpty) break;
+          if (added == 0 && failures >= 2 && primed.isEmpty && !needsShelves)
+            break;
           continue;
         }
         if (_disposed || generation != _generation || _isOffline()) return;
@@ -565,14 +580,15 @@ class HomeSongCatalog extends ChangeNotifier {
                   !fridayTrackMatchesPair(rawSong, pair)))
             continue;
           final song = tagHomeSong(rawSong, sourceCategory);
-          _pending.add((
-            {...song, 'homeSourceCategory': sourceCategory.name},
-            album,
-            creditedArtists,
-          ));
+          final row = {...song, 'homeSourceCategory': sourceCategory.name};
+          // The shelves must not depend on whether a track fits this song
+          // batch (or whether it was already shown in a previous edition).
+          if (prepareHomeShelves) _addShelves(row, album, creditedArtists);
+          _pending.add((row, album, creditedArtists));
         }
         added += drain();
-        if (added > beforePage && noRepeat) notifyListeners();
+        if ((added > beforePage || prepareHomeShelves) && noRepeat)
+          notifyListeners();
         // Let a batch cross the last search into saved continuation pages
         // without requiring a fresh swipe to cross that boundary.
         if (!_hasQuery && _deferredQueries.isNotEmpty && added < target) {
@@ -583,7 +599,7 @@ class HomeSongCatalog extends ChangeNotifier {
           _seenCursors.clear();
           initial = false;
         }
-        if (added >= target) break;
+        if (added >= target && !missingShelves()) break;
       }
       if (mixedInitial &&
           added < target &&

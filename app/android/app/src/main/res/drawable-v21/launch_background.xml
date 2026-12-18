@@ -3,8 +3,8 @@
     <item>
         <bitmap android:gravity="fill" android:src="@drawable/background"/>
     </item>
-    <item>
-        <bitmap android:gravity="center" android:src="@mipmap/ic_launcher_adaptive_fore"/>
+    <item android:width="288dp" android:height="288dp" android:gravity="center">
+        <bitmap android:gravity="fill" android:src="@mipmap/ic_launcher_adaptive_fore"/>
     </item>
     <item android:bottom="33dp">
         <bitmap android:gravity="bottom|center_horizontal" android:src="@drawable/friday_splash_brand"/>

@@ -18,9 +18,11 @@ void main() {
     );
     await renderWith(EdgeInsets.zero);
     final logoAt = tester.getCenter(find.byKey(logo));
+    expect(tester.getSize(find.byKey(logo)), const Size(288, 288));
     final labelAt = tester.getCenter(find.text(appDisplayName));
     await renderWith(const EdgeInsets.only(top: 36, bottom: 26));
     expect(tester.getCenter(find.byKey(logo)), logoAt);
+    expect(tester.getSize(find.byKey(logo)), const Size(288, 288));
     expect(tester.getCenter(find.text(appDisplayName)), labelAt);
   });
 
