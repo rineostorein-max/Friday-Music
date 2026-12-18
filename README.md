@@ -14,14 +14,6 @@
 - **Library:** Manage playlists, liked songs, and recently played tracks.
 - **Offline Songs:** Find and play tracks saved on your device.
 
-## Screenshots
-
-| Preview | Preview |
-| :---: | :---: |
-| <a href="docs/screenshots/splash.jpg"><img src="docs/screenshots/splash.jpg" alt="Launch screen" width="170"></a><br>Launch screen | <a href="docs/screenshots/home.jpg"><img src="docs/screenshots/home.jpg" alt="Home and Quick picks" width="170"></a><br>Home and Quick picks |
-| <a href="docs/screenshots/search.jpg"><img src="docs/screenshots/search.jpg" alt="Search and recommendations" width="170"></a><br>Search and recommendations | <a href="docs/screenshots/now-playing.jpg"><img src="docs/screenshots/now-playing.jpg" alt="Now Playing" width="170"></a><br>Now Playing |
-| <a href="docs/screenshots/library.jpg"><img src="docs/screenshots/library.jpg" alt="Library and playlists" width="170"></a><br>Library and playlists | <a href="docs/screenshots/offline-songs.jpg"><img src="docs/screenshots/offline-songs.jpg" alt="Offline Songs" width="170"></a><br>Offline Songs |
-
 ## Browse the source
 
 The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code.
