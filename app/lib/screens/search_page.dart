@@ -412,7 +412,7 @@ class _SearchPageState extends State<SearchPage> {
     final position = _scroll.position;
     // Start before the footer is visible, even with a short provider page.
     if (position.pixels < position.maxScrollExtent * _searchPrefetchDepth &&
-        position.extentAfter > 600) {
+        position.extentAfter > 420) {
       return;
     }
     unawaited(_loadNext());
