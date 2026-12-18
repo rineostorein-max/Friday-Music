@@ -32,6 +32,7 @@ import 'package:musify/screens/now_playing_page.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/marquee.dart';
 import 'package:musify/widgets/mini_player_progress_ring.dart';
+import 'package:musify/widgets/player_vertical_swipe.dart';
 import 'package:musify/widgets/song_artwork.dart';
 import 'package:rxdart/rxdart.dart';
 
@@ -102,8 +103,6 @@ class _MiniPlayerBody extends StatefulWidget {
 }
 
 class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
-  static const double _swipeUpVelocity = -300;
-
   bool _pressed = false;
 
   void _setPressed(bool value) {
@@ -111,10 +110,6 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
   }
 
   void _openNowPlaying() => showNowPlaying(context);
-
-  void _onVerticalDragEnd(DragEndDetails details) {
-    if ((details.primaryVelocity ?? 0) < _swipeUpVelocity) _openNowPlaying();
-  }
 
   bool _dismissArmed = false;
   bool _dismissing = false;
@@ -190,13 +185,13 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
                 ..onLongPressCancel = _resetDismiss,
             ),
       },
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: PlayerVerticalSwipe(
+        up: true,
+        onSwipe: _openNowPlaying,
         onTapDown: (_) => _setPressed(true),
         onTapUp: (_) => _setPressed(false),
         onTapCancel: () => _setPressed(false),
         onTap: _openNowPlaying,
-        onVerticalDragEnd: _onVerticalDragEnd,
         child: AnimatedSlide(
           offset: _dismissing
               ? Offset(_drag.dx.sign, 0)

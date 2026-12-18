@@ -32,6 +32,7 @@ import 'package:musify/widgets/now_playing/bottom_actions_row.dart';
 import 'package:musify/widgets/now_playing/now_playing_artwork.dart';
 import 'package:musify/widgets/now_playing/now_playing_controls.dart';
 import 'package:musify/widgets/playback_icon_button.dart';
+import 'package:musify/widgets/player_vertical_swipe.dart';
 
 const nowPlayingRouteName = '/now-playing';
 final _openNowPlayingNavigators = <NavigatorState>{};
@@ -39,10 +40,7 @@ final _openNowPlayingNavigators = <NavigatorState>{};
 /// Puts the full player above the shell (and its mini player and tab bar).
 /// The optional builder lets the navigation behavior be tested independently
 /// of platform audio plugins.
-void showNowPlaying(
-  BuildContext context, {
-  WidgetBuilder? pageBuilder,
-}) {
+void showNowPlaying(BuildContext context, {WidgetBuilder? pageBuilder}) {
   final navigator = Navigator.of(context, rootNavigator: true);
   if (!_openNowPlayingNavigators.add(navigator)) return;
 
@@ -56,8 +54,10 @@ void showNowPlaying(
             reverseTransitionDuration: const Duration(milliseconds: 250),
             transitionsBuilder: (_, animation, _, child) => SlideTransition(
               position: animation.drive(
-                Tween(begin: const Offset(0, 1), end: Offset.zero)
-                    .chain(CurveTween(curve: Curves.easeInOut)),
+                Tween(
+                  begin: const Offset(0, 1),
+                  end: Offset.zero,
+                ).chain(CurveTween(curve: Curves.easeInOut)),
               ),
               child: child,
             ),
@@ -78,6 +78,47 @@ class NowPlayingPage extends StatefulWidget {
 
 class _NowPlayingPageState extends State<NowPlayingPage> {
   final _lyricsController = FlipCardController();
+  bool _dragStartedAtTop = false;
+  double _pull = 0;
+
+  void _minimize() {
+    if (ModalRoute.of(context)?.isCurrent == true) {
+      Navigator.of(context).maybePop();
+    }
+  }
+
+  bool _onPlayerScroll(ScrollNotification notification) {
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (notification is ScrollStartNotification) {
+      _dragStartedAtTop =
+          notification.dragDetails != null &&
+          notification.metrics.extentBefore <= 1;
+      _pull = 0;
+    } else if (notification is ScrollEndNotification) {
+      _dragStartedAtTop = false;
+    }
+    if (!_dragStartedAtTop) return false;
+
+    if (notification is OverscrollNotification &&
+        notification.dragDetails != null &&
+        notification.overscroll < 0) {
+      _pull -= notification.overscroll;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.metrics.pixels < notification.metrics.minScrollExtent &&
+        notification.dragDetails != null) {
+      _pull += notification.dragDetails!.delta.dy;
+    } else if (notification.metrics.extentBefore > 1) {
+      // Scrolling into the lyrics is not a swipe to minimize.
+      _dragStartedAtTop = false;
+    }
+    if (_pull >= PlayerVerticalSwipe.distance) {
+      _dragStartedAtTop = false;
+      _minimize();
+    }
+    return false;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -124,12 +165,15 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                       metadata.extras?['playbackOriginTitle'] as String?,
                     ),
                     Expanded(
-                      child: _PlayerLayout(
-                        metadata: metadata,
-                        size: size,
-                        adjustedIconSize: baseIconSize,
-                        adjustedMiniIconSize: miniIconSize,
-                        lyricsController: _lyricsController,
+                      child: NotificationListener<ScrollNotification>(
+                        onNotification: _onPlayerScroll,
+                        child: _PlayerLayout(
+                          metadata: metadata,
+                          size: size,
+                          adjustedIconSize: baseIconSize,
+                          adjustedMiniIconSize: miniIconSize,
+                          lyricsController: _lyricsController,
+                        ),
                       ),
                     ),
                   ],
@@ -142,52 +186,60 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     );
   }
 
-  Widget _buildAppBar(BuildContext context, String? originTitle) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 5, 16, 7),
-    child: Row(
-      children: [
-        SizedBox(
-          width: 48,
-          child: IconButton(
-            key: const ValueKey('lokify-player-back'),
-            iconSize: 30,
-            color: Theme.of(context).colorScheme.onSurface,
-            tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-            icon: const Icon(Icons.arrow_back_rounded),
-            onPressed: () => Navigator.maybePop(context),
-          ),
-        ),
-        Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+  Widget _buildAppBar(BuildContext context, String? originTitle) =>
+      PlayerVerticalSwipe(
+        up: false,
+        onSwipe: _minimize,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 5, 16, 7),
+          child: Row(
             children: [
-              Text(
-                'Now playing',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontSize: 18,
-                  letterSpacing: 1.15,
-                  fontWeight: FontWeight.w800,
+              SizedBox(
+                width: 48,
+                child: IconButton(
+                  key: const ValueKey('lokify-player-back'),
+                  iconSize: 30,
+                  color: Theme.of(context).colorScheme.onSurface,
+                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: () => Navigator.maybePop(context),
                 ),
               ),
-              if (originTitle != null && originTitle.isNotEmpty)
-                Text(
-                  originTitle,
-                  key: const ValueKey('lokify-playback-origin'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      'Now playing',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontSize: 18,
+                        letterSpacing: 1.15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    if (originTitle != null && originTitle.isNotEmpty)
+                      Text(
+                        originTitle,
+                        key: const ValueKey('lokify-playback-origin'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                      ),
+                  ],
                 ),
+              ),
+              const SizedBox(width: 48),
             ],
           ),
         ),
-        const SizedBox(width: 48),
-      ],
-    ),
-  );
+      );
 }
 
 class _PlayerLayout extends StatelessWidget {
@@ -288,6 +340,7 @@ class _PlayerLayout extends StatelessWidget {
               );
         return CustomScrollView(
           key: const PageStorageKey<String>('lokify-player-manual-scroll'),
+          physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
               child: Align(

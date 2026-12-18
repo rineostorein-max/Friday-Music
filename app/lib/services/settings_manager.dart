@@ -23,7 +23,6 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:hive_ce/hive_ce.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:musify/services/friday_audio_controls.dart';
 import 'package:musify/screens/playlist_page.dart';
 import 'package:musify/screens/user_songs_page.dart';
 import 'package:musify/theme/app_colors.dart';
@@ -80,10 +79,6 @@ final equalizerEnabled = ValueNotifier<bool>(
 );
 
 final equalizerBandGains = ValueNotifier<List<double>>(_readEqualizerGains());
-
-final volumeBoostPercent = ValueNotifier<int>(
-  readVolumePercent(Hive.box('settings').get('volumeBoostPercent')),
-);
 
 final savedEqualizerCustomGains = ValueNotifier<List<double>>(
   _readEqualizerGains('savedEqualizerCustomGains'),
@@ -208,9 +203,6 @@ void reloadSettingsFromStorage() {
     defaultValue: false,
   );
   equalizerBandGains.value = _readEqualizerGains();
-  volumeBoostPercent.value = readVolumePercent(
-    settings.get('volumeBoostPercent'),
-  );
   savedEqualizerCustomGains.value = _readEqualizerGains(
     'savedEqualizerCustomGains',
   );

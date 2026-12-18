@@ -61,7 +61,6 @@ class _EqualizerPageState extends State<EqualizerPage> {
   bool _enabled = equalizerEnabled.value;
   bool _isLoading = true;
   String? _activePreset = selectedEqualizerPreset.value;
-  int _boostPercent = volumeBoostPercent.value;
 
   // Preset IDs
   static final List<String> _presetIds = [
@@ -204,43 +203,6 @@ class _EqualizerPageState extends State<EqualizerPage> {
     await _applyPreset('custom');
   }
 
-  Future<void> _setVolumeBoost(double percent) async {
-    final supported = await audioHandler.setVolumeBoost(percent.round());
-    if (!mounted || supported) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Volume Boost is unavailable for this audio output.'),
-      ),
-    );
-  }
-
-  Widget _volumeBoostCard() => LiquidGlass(
-    radius: 22,
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Volume Boost', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 4),
-          Text(
-            '$_boostPercent% • 100% is original volume. Turn up gradually.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          Slider.adaptive(
-            value: _boostPercent.toDouble(),
-            min: originalVolumePercent.toDouble(),
-            max: maxVolumeBoostPercent.toDouble(),
-            divisions: 10,
-            label: '$_boostPercent%',
-            onChanged: (value) => setState(() => _boostPercent = value.round()),
-            onChangeEnd: _setVolumeBoost,
-          ),
-        ],
-      ),
-    ),
-  );
-
   @override
   void initState() {
     super.initState();
@@ -295,7 +257,6 @@ class _EqualizerPageState extends State<EqualizerPage> {
                           _params?.restoreGains(equalizerBandGains.value) ?? [];
                       _activePreset = null;
                       _enabled = false;
-                      _boostPercent = originalVolumePercent;
                     });
                   },
           ),
@@ -307,8 +268,6 @@ class _EqualizerPageState extends State<EqualizerPage> {
           ? ListView(
               padding: commonSingleChildScrollViewPadding,
               children: [
-                _volumeBoostCard(),
-                const SizedBox(height: 24),
                 Text(
                   context.l10n!.equalizerInitFailed,
                   style: Theme.of(context).textTheme.bodyLarge,
@@ -320,8 +279,6 @@ class _EqualizerPageState extends State<EqualizerPage> {
           : ListView(
               padding: commonSingleChildScrollViewPadding,
               children: [
-                _volumeBoostCard(),
-                const SizedBox(height: 16),
                 // Enable/Disable Section
                 LiquidGlass(
                   radius: 22,
