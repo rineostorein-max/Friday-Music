@@ -105,6 +105,7 @@ EchoDiscoveryFeed? openHomeStartupSession(
   HomeCategory category,
   HomeTaste taste, {
   required void Function(Object) onError,
+  void Function()? onPromoted,
   String profile = '',
 }) {
   final box = Hive.isBoxOpen('cache') ? Hive.box('cache') : null;
@@ -126,6 +127,7 @@ EchoDiscoveryFeed? openHomeStartupSession(
           .put(key, {'profile': profile, 'current': slots['next']})
           .catchError(onError),
     );
+    onPromoted?.call();
     return next;
   }
   if (slots['current'] != null) {
@@ -138,6 +140,19 @@ EchoDiscoveryFeed? openHomeStartupSession(
           box.get('${_key(category, profile)}_profile') != profile))
     return null;
   return decodeHomePreview(box.get(_key(category, profile)), category, taste);
+}
+
+/// Rotate the provider query order across restarts as well as refreshes.
+int advanceHomeDiscoveryEdition(void Function(Object) onError) {
+  if (!Hive.isBoxOpen('cache')) {
+    return DateTime.now().millisecondsSinceEpoch ~/ 1000;
+  }
+  final box = Hive.box('cache');
+  const key = 'friday_home_query_edition_v1';
+  final previous = box.get(key);
+  final next = (previous is int ? previous : 0) + 1;
+  unawaited(box.put(key, next).catchError(onError));
+  return next;
 }
 
 /// Reuse the already prepared batch on a manual refresh without waiting

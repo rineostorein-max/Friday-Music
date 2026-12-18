@@ -25,6 +25,10 @@ class HomeSongCatalog extends ChangeNotifier {
     bool Function()? isOffline,
     this.ledger,
     this.songLimit,
+    this.reuseRecentShelves = false,
+    this.recordPageHistory = true,
+    this.recentSongs = const {},
+    this.initialTimeBudget = const Duration(seconds: 15),
     this.initialBatchSize,
     this.pageBatchSize,
   }) : _customPage = loadPage,
@@ -52,6 +56,10 @@ class HomeSongCatalog extends ChangeNotifier {
   var _primed = <(String, String?), Future<DiscoverySongsPage?>>{};
   final HomeSeenLedger? ledger;
   final int? songLimit;
+  final bool reuseRecentShelves;
+  final bool recordPageHistory;
+  final Set<String> recentSongs;
+  final Duration initialTimeBudget;
   final int? initialBatchSize;
   final int? pageBatchSize;
   final _pending = <(Map, MusicAlbum?, List<MusicArtist>)>[];
@@ -243,14 +251,22 @@ class HomeSongCatalog extends ChangeNotifier {
       final id = song['ytid'];
       if (id is String && id.isNotEmpty && _ids.add(id)) _songs.add(song);
     }
-    for (final album in feed.releases) {
-      if (album.id.trim().isNotEmpty && album.title.trim().isNotEmpty) {
-        _albums[album.id] = album;
+    seedShelves(feed);
+  }
+
+  void seedShelves(EchoDiscoveryFeed feed, {bool fillOnly = false}) {
+    if (!fillOnly || _albums.isEmpty) {
+      for (final album in feed.releases) {
+        if (album.id.trim().isNotEmpty && album.title.trim().isNotEmpty) {
+          _albums[album.id] = album;
+        }
       }
     }
-    for (final entry in feed.artists) {
-      if (entry.$1.id.trim().isNotEmpty && entry.$1.name.trim().isNotEmpty) {
-        _artists[entry.$1.id] = entry;
+    if (!fillOnly || _artists.isEmpty) {
+      for (final entry in feed.artists) {
+        if (entry.$1.id.trim().isNotEmpty && entry.$1.name.trim().isNotEmpty) {
+          _artists[entry.$1.id] = entry;
+        }
       }
     }
   }
@@ -262,7 +278,7 @@ class HomeSongCatalog extends ChangeNotifier {
       final id = song['ytid'];
       if (id is String &&
           id.isNotEmpty &&
-          !(ledger?.songs.contains(id) ?? false) &&
+          !(recordPageHistory && (ledger?.songs.contains(id) ?? false)) &&
           _ids.add(id)) {
         _songs.add(song);
       }
@@ -316,13 +332,14 @@ class HomeSongCatalog extends ChangeNotifier {
 
   Future<void> publishShelves() async {
     await ledger?.record(
-      newSongs: _ids,
+      newSongs: recordPageHistory ? _ids : _ids.take(50),
       newAlbums: albums.map((a) => a.id),
       newArtists: artists.map((a) => a.$1.id),
     );
   }
 
   Future<void> loadNext({bool retry = false, bool initial = false}) async {
+    final avoidRecent = initial && recentSongs.isNotEmpty;
     if (_disposed || loading || !hasMore || (retryRequired && !retry)) return;
     if (!_hasQuery) {
       if (_deferredQueries.isNotEmpty) {
@@ -360,7 +377,7 @@ class HomeSongCatalog extends ChangeNotifier {
     final quota = [(target * .60).round(), (target * .25).round()];
     quota.add(target - quota[0] - quota[1]);
     final used = [0, 0, 0];
-    int drain({bool fill = false}) {
+    int drain({bool fill = false, bool reuse = false}) {
       var count = 0;
       final remaining = <(Map, MusicAlbum?, List<MusicArtist>)>[];
       for (final row in _pending) {
@@ -378,6 +395,10 @@ class HomeSongCatalog extends ChangeNotifier {
           remaining.add(row);
           continue;
         }
+        if (avoidRecent && !reuse && recentSongs.contains(song['ytid'])) {
+          remaining.add(row);
+          continue;
+        }
         if (_append([song]) == 0) continue;
         count++;
         used[group]++;
@@ -392,7 +413,9 @@ class HomeSongCatalog extends ChangeNotifier {
     added += drain();
     if (added > 0) notifyListeners();
     final batchAge = Stopwatch()..start();
-    const timeBudget = Duration(seconds: 15);
+    final timeBudget = initial
+        ? initialTimeBudget
+        : const Duration(seconds: 15);
     final retriedFromFirstPage = <String>{};
     // The first queries are independent. Start them together so a slow or
     // sparse search cannot block all later rows in the initial viewport.
@@ -417,7 +440,7 @@ class HomeSongCatalog extends ChangeNotifier {
       ];
       for (final query in first) {
         final cursor = _nextByQuery[query];
-        primed[(query, cursor)] = _primePage(query, cursor);
+        primed[(query, cursor)] = _primePage(query, cursor, timeBudget);
       }
     }
     try {
@@ -448,6 +471,7 @@ class HomeSongCatalog extends ChangeNotifier {
             primed.remove(key);
             final (readyQuery, readyCursor) = key;
             final at = _queries.indexOf(readyQuery, _queryIndex);
+            if (at < _queryIndex) continue;
             if (at != _queryIndex) {
               _queries = _queries.toList()
                 ..removeAt(at)
@@ -568,7 +592,19 @@ class HomeSongCatalog extends ChangeNotifier {
           !_isOffline()) {
         added += drain(fill: true);
       }
-      if (noRepeat && !initial && added > 0) await publishShelves();
+      // Reuse recently shown tracks only if the provider has no fresh track
+      // at all. They remain available in All songs after the first page.
+      if (avoidRecent &&
+          added == 0 &&
+          !_disposed &&
+          generation == _generation &&
+          !_isOffline() &&
+          _pending.isNotEmpty) {
+        added += drain(fill: true, reuse: true);
+      }
+      if (noRepeat && recordPageHistory && !initial && added > 0) {
+        await publishShelves();
+      }
       if (generation == _generation) {
         retryRequired = !noRepeat
             ? failures > 0 && added == 0
@@ -589,25 +625,31 @@ class HomeSongCatalog extends ChangeNotifier {
     if (album != null &&
         album.id.trim().isNotEmpty &&
         album.title.trim().isNotEmpty &&
-        !(ledger?.albums.contains(album.id) ?? false)) {
+        (reuseRecentShelves || !(ledger?.albums.contains(album.id) ?? false))) {
       _albums.putIfAbsent(album.id, () => album);
       _albumSong.putIfAbsent(album.id, () => song);
     }
     for (final artist in artists) {
       if (artist.id.trim().isEmpty ||
           artist.name.trim().isEmpty ||
-          (ledger?.artists.contains(artist.id) ?? false))
+          (!reuseRecentShelves &&
+              (ledger?.artists.contains(artist.id) ?? false)))
         continue;
       _artists.putIfAbsent(artist.id, () => (artist, song));
     }
   }
 
-  Future<DiscoverySongsPage?> _primePage(String query, String? cursor) async {
+  Future<DiscoverySongsPage?> _primePage(
+    String query,
+    String? cursor,
+    Duration budget,
+  ) async {
     try {
-      return await _requestPage(
-        query,
-        cursor,
-      ).timeout(Duration(seconds: query == _browseQuery ? 10 : 12));
+      return await _requestPage(query, cursor).timeout(
+        budget < const Duration(seconds: 10)
+            ? budget
+            : Duration(seconds: query == _browseQuery ? 10 : 12),
+      );
     } on Object {
       return null;
     }

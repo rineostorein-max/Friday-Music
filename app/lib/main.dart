@@ -293,6 +293,7 @@ void main() async {
       const FridayStartupGate(
         initialize: initialisation,
         waitForHome: true,
+        warmupLimit: Duration(seconds: 8),
         app: Musify(),
       ),
     );

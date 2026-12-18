@@ -72,6 +72,79 @@ Map<String, Object?> searchRow(String id, String title) => {
 
 void main() {
   test(
+    'Home keeps paging past 50 with stable dedup and reusable shelves',
+    () async {
+      final calls = <String?>[];
+      final ids = List.generate(91, (i) => '${10000000000 + i}');
+      final ledger = HomeSeenLedger(
+        songs: ids.take(4),
+        albums: ['album'],
+        artists: ['artist'],
+        maxRecentIds: 50,
+      );
+      final catalog = HomeSongCatalog(
+        ledger: ledger,
+        recordPageHistory: false,
+        recentSongs: ids.take(4).toSet(),
+        reuseRecentShelves: true,
+        isOffline: () => false,
+        initialBatchSize: 50,
+        pageBatchSize: 28,
+        loadPage: (_, cursor) async {
+          calls.add(cursor);
+          final tracks = cursor == null ? ids.take(60) : ids.skip(55);
+          return DiscoverySongsPage(
+            tracks
+                .map((id) => songFixture(id, 'Malayalam Song Official Audio'))
+                .toList(),
+            continuation: cursor == null ? 'page-2' : null,
+            artists: {
+              for (final id in tracks)
+                id: const [MusicArtist(id: 'artist', name: 'Performer')],
+            },
+            albums: {
+              for (final id in tracks)
+                id: const MusicAlbum('album', 'Malayalam Album'),
+            },
+          );
+        },
+      );
+      catalog.reset(1);
+      await catalog.loadNext(initial: true);
+      expect(catalog.length, 50);
+      expect(
+        catalog.songs.map((song) => song['ytid']),
+        isNot(contains(ids[0])),
+      );
+      expect(catalog.albums.single.id, 'album');
+      expect(catalog.artists.single.$1.id, 'artist');
+      await catalog.loadNext();
+      expect(catalog.length, 78);
+      await catalog.loadNext();
+      expect(catalog.length, 91);
+      expect(catalog.songs.map((song) => song['ytid']).toSet(), ids.toSet());
+      expect(calls, contains('page-2'));
+      catalog.dispose();
+    },
+  );
+
+  test(
+    'recent Home history evicts old IDs and writes when length stays fixed',
+    () async {
+      final saved = <Map<String, List<String>>>[];
+      final ledger = HomeSeenLedger(
+        songs: ['legacy', 'a', 'b'],
+        maxRecentIds: 2,
+        write: (ids) async => saved.add(ids),
+      );
+      expect(ledger.songs, ['a', 'b']);
+      await ledger.record(newSongs: ['a', 'c']);
+      expect(ledger.songs, ['a', 'c']);
+      expect(saved.single['songs'], ['a', 'c']);
+    },
+  );
+
+  test(
     'paired Home refresh discards unrelated songs and their shelves',
     () async {
       const pair = (

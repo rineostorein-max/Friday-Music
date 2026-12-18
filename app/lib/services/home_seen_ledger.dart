@@ -2,7 +2,7 @@ import 'package:hive_ce/hive_ce.dart';
 
 typedef HomeSeenWrite = Future<void> Function(Map<String, List<String>>);
 
-/// Exact and local: no timestamps, eviction or probabilistic false positives.
+/// Exact local history. Home can opt into a bounded, most-recent window.
 /// A published edition adds its IDs; an invalidated response never does.
 class HomeSeenLedger {
   HomeSeenLedger({
@@ -10,12 +10,17 @@ class HomeSeenLedger {
     Iterable<String> albums = const [],
     Iterable<String> artists = const [],
     HomeSeenWrite? write,
+    this.maxRecentIds,
   }) : songs = {...songs},
        albums = {...albums},
        artists = {...artists},
-       _write = write;
+       _write = write {
+    for (final ids in [this.songs, this.albums, this.artists]) {
+      _trim(ids);
+    }
+  }
 
-  factory HomeSeenLedger.open() {
+  factory HomeSeenLedger.open({int? maxRecentIds}) {
     final box = Hive.box('userNoBackup');
     final raw = box.get(_key);
     Iterable<String> ids(String name) {
@@ -24,6 +29,7 @@ class HomeSeenLedger {
     }
 
     return HomeSeenLedger(
+      maxRecentIds: maxRecentIds,
       songs: ids('songs'),
       albums: ids('albums'),
       artists: ids('artists'),
@@ -33,6 +39,25 @@ class HomeSeenLedger {
 
   static const _key = 'lokifyHomeSeen_v1';
   final HomeSeenWrite? _write;
+  final int? maxRecentIds;
+
+  void _trim(Set<String> ids) {
+    final limit = maxRecentIds;
+    if (limit != null && ids.length > limit) {
+      ids.removeAll(ids.take(ids.length - limit).toList());
+    }
+  }
+
+  bool _record(Set<String> ids, Iterable<String> additions) {
+    var changed = false;
+    for (final id in additions) {
+      if (maxRecentIds != null) ids.remove(id);
+      changed = ids.add(id) || changed;
+    }
+    _trim(ids);
+    return changed;
+  }
+
   final Set<String> songs;
   final Set<String> albums;
   final Set<String> artists;
@@ -43,13 +68,13 @@ class HomeSeenLedger {
     Iterable<String> newAlbums = const [],
     Iterable<String> newArtists = const [],
   }) {
-    final count = songs.length + albums.length + artists.length;
-    songs.addAll(newSongs);
-    albums.addAll(newAlbums);
-    artists.addAll(newArtists);
+    final songChange = _record(songs, newSongs);
+    final albumChange = _record(albums, newAlbums);
+    final artistChange = _record(artists, newArtists);
     final write = _write;
-    if (write == null || count == songs.length + albums.length + artists.length)
+    if (write == null || !(songChange || albumChange || artistChange)) {
       return _inFlight;
+    }
     // Serialize writes so a quick category change cannot overwrite newer IDs.
     _inFlight = _inFlight
         .catchError((Object _) {})

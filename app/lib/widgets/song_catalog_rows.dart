@@ -39,17 +39,31 @@ class CatalogSongRow extends StatelessWidget {
 }
 
 class CatalogLoadStatus extends StatelessWidget {
-  const CatalogLoadStatus({super.key, required this.catalog});
+  const CatalogLoadStatus({super.key, required this.catalog, this.onLoadMore});
   final HomeSongCatalog catalog;
+  final VoidCallback? onLoadMore;
 
   @override
   Widget build(BuildContext context) {
+    if (catalog.loading && onLoadMore != null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 16, horizontal: 20),
+        child: Column(
+          children: [
+            LinearProgressIndicator(minHeight: 2),
+            SizedBox(height: 8),
+            Text('Loading songs…'),
+          ],
+        ),
+      );
+    }
     if (!catalog.hasMore || catalog.loading) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.all(12),
       child: Center(
         child: TextButton.icon(
-          onPressed: () => unawaited(catalog.loadNext(retry: true)),
+          onPressed:
+              onLoadMore ?? () => unawaited(catalog.loadNext(retry: true)),
           icon: Icon(
             catalog.retryRequired
                 ? Icons.refresh_rounded
@@ -70,11 +84,13 @@ class SongCatalogSliver extends StatelessWidget {
     required this.playing,
     this.placeholderSongs = const [],
     this.allowPagination = true,
+    this.onLoadMore,
   });
 
   final HomeSongCatalog catalog;
   final List<Map> placeholderSongs;
   final bool allowPagination;
+  final VoidCallback? onLoadMore;
   final String? activeSong;
   final bool playing;
 
@@ -115,7 +131,12 @@ class SongCatalogSliver extends StatelessWidget {
             },
           ),
           if (allowPagination)
-            SliverToBoxAdapter(child: CatalogLoadStatus(catalog: catalog)),
+            SliverToBoxAdapter(
+              child: CatalogLoadStatus(
+                catalog: catalog,
+                onLoadMore: onLoadMore,
+              ),
+            ),
         ],
       );
     },
