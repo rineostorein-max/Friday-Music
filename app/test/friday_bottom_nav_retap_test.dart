@@ -256,9 +256,16 @@ void main() {
     final field = find.byType(TextField);
     await tester.tap(field);
     await tester.enterText(field, 'Melody');
-    await tester.pump(const Duration(milliseconds: 350));
-    await tester.pumpAndSettle();
     final input = tester.widget<TextField>(field);
+    // Re-arm the debounce in real time so Hive history writes complete
+    // outside the widget test's fake clock.
+    await tester.runAsync(() async {
+      input.onChanged!('Melody');
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      await Hive.box('user').flush();
+      await Hive.box('userNoBackup').flush();
+    });
+    await tester.pumpAndSettle();
     expect(input.focusNode!.hasFocus, true);
     expect(tester.testTextInput.isVisible, true);
 

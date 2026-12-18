@@ -12,7 +12,7 @@ on:
         default: false
 
 concurrency:
-  group: friday-android-release
+  group: friday-android-release-16.3.7
   cancel-in-progress: false
 
 env:
