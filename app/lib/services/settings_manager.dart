@@ -23,6 +23,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:hive_ce/hive_ce.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:musify/services/friday_audio_controls.dart';
 import 'package:musify/screens/playlist_page.dart';
 import 'package:musify/screens/user_songs_page.dart';
 import 'package:musify/theme/app_colors.dart';
@@ -64,9 +65,8 @@ final syncedLyricsEnabled = ValueNotifier<bool>(
   Hive.box('settings').get('syncedLyricsEnabled', defaultValue: true),
 );
 
-List<double> _readEqualizerGains() {
-  final raw = Hive.box('settings')
-      .get('equalizerBandGains', defaultValue: const <dynamic>[]);
+List<double> _readEqualizerGains([String key = 'equalizerBandGains']) {
+  final raw = Hive.box('settings').get(key, defaultValue: const <dynamic>[]);
 
   if (raw is List) {
     return raw.map((value) => value is num ? value.toDouble() : 0.0).toList();
@@ -80,6 +80,18 @@ final equalizerEnabled = ValueNotifier<bool>(
 );
 
 final equalizerBandGains = ValueNotifier<List<double>>(_readEqualizerGains());
+
+final volumeBoostPercent = ValueNotifier<int>(
+  readVolumePercent(Hive.box('settings').get('volumeBoostPercent')),
+);
+
+final savedEqualizerCustomGains = ValueNotifier<List<double>>(
+  _readEqualizerGains('savedEqualizerCustomGains'),
+);
+
+final selectedEqualizerPreset = ValueNotifier<String?>(
+  Hive.box('settings').get('selectedEqualizerPreset') as String?,
+);
 
 Locale languageSetting = getLocaleFromLanguageCode(
   Hive.box('settings').get('languageCode', defaultValue: 'en') as String,
@@ -196,6 +208,14 @@ void reloadSettingsFromStorage() {
     defaultValue: false,
   );
   equalizerBandGains.value = _readEqualizerGains();
+  volumeBoostPercent.value = readVolumePercent(
+    settings.get('volumeBoostPercent'),
+  );
+  savedEqualizerCustomGains.value = _readEqualizerGains(
+    'savedEqualizerCustomGains',
+  );
+  selectedEqualizerPreset.value =
+      settings.get('selectedEqualizerPreset') as String?;
 
   final restoredThemeIndex = settings.get('themeIndex', defaultValue: 2);
   if (restoredThemeIndex is int) themeModeSetting = restoredThemeIndex;

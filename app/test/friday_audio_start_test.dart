@@ -19,6 +19,7 @@ class _NativePlayer extends AudioPlayer {
   IndexedAudioSource? _loaded;
   bool _playing = false;
   Future<void> Function()? onLoad;
+  Future<void> Function()? onPause;
   Future<void> Function()? onReady;
   Future<void> Function(String)? onStart;
   final starts = <String>[];
@@ -81,7 +82,10 @@ class _NativePlayer extends AudioPlayer {
   }
 
   @override
-  Future<void> pause() async => _playing = false;
+  Future<void> pause() async {
+    _playing = false;
+    await onPause?.call();
+  }
 
   @override
   Future<void> stop() async => _playing = false;
@@ -116,6 +120,67 @@ void main() {
   final prior = {'ytid': 'prior', 'title': 'Previous track'};
   final selected = {'ytid': 'selected', 'title': 'Selected track'};
   String url(String id) => 'https://example.test/music/$id.mp3';
+
+  // Give the simulated platform event and its queued recovery a turn to run.
+  Future<void> drain() async {
+    for (var i = 0; i < 8; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+  }
+
+  test(
+    'track lookup overlaps native pause and only the latest tap loads',
+    () async {
+      final player = _NativePlayer();
+      final nativePause = Completer<void>();
+      final firstLookup = Completer<String?>();
+      final requestedIds = <String>[];
+      final loadedIds = <String>[];
+      final handler = MusifyAudioHandler(
+        player: player,
+        loadPlaybackUrl: (id, _, {failedUrl}) async {
+          requestedIds.add(id);
+          return id == 'selected' ? firstLookup.future : url(id);
+        },
+        useDesktopPlaybackIntents: false,
+      );
+      try {
+        await handler.playSelectedTrack(prior, replaceQueue: true);
+        player.onPause = () => nativePause.future;
+        player.onReady = () async {
+          final source = player.audioSource! as IndexedAudioSource;
+          final id = (source.tag as MediaItem).extras!['ytid'] as String;
+          loadedIds.add(id);
+        };
+
+        final earlier = handler.playSelectedTrack(selected, replaceQueue: true);
+        await drain();
+        expect(requestedIds, ['prior', 'selected']);
+        expect(player.playing, isFalse);
+        expect(loadedIds, isEmpty);
+
+        final latest = handler.playSelectedTrack({
+          'ytid': 'latest',
+          'title': 'Latest track',
+        }, replaceQueue: true);
+        await drain();
+        expect(requestedIds, ['prior', 'selected', 'latest']);
+        expect(loadedIds, isEmpty);
+
+        nativePause.complete();
+        await latest;
+        firstLookup.complete(url('selected'));
+        await earlier;
+        expect(loadedIds, ['latest']);
+        expect(player.starts, ['prior', 'latest']);
+      } finally {
+        if (!nativePause.isCompleted) nativePause.complete();
+        if (!firstLookup.isCompleted) firstLookup.complete(null);
+        await handler.stop();
+        await player.dispose();
+      }
+    },
+  );
 
   test('an old-source pause cannot suppress the next Android track', () async {
     final player = _NativePlayer();
@@ -182,13 +247,6 @@ void main() {
       }
     },
   );
-
-  // Give the simulated platform event and its queued recovery a turn to run.
-  Future<void> drain() async {
-    for (var i = 0; i < 8; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
-  }
 
   test(
     'metadata and audio are available without waiting for artwork',

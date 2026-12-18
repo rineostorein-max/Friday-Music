@@ -42,10 +42,10 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:enableOnBackInvokedCallback="true">
 
-        <!-- AudioServiceActivity -->
+        <!-- Audio service activity and backward-compatible launcher alias -->
         <activity
-            android:name="com.ryanheise.audioservice.AudioServiceActivity"
-            android:exported="true"
+            android:name="com.gokadzev.musify.FridayAudioActivity"
+            android:exported="false"
             android:launchMode="singleTask"
             android:allowCrossUidActivitySwitchFromBelow="false"
             android:theme="@style/LaunchTheme"
@@ -64,13 +64,17 @@
 
             <meta-data android:name="flutter_deeplinking_enabled" android:value="false" />
 
-            <!-- Main activity intent filter -->
+        </activity>
+
+        <activity-alias
+            android:name="com.ryanheise.audioservice.AudioServiceActivity"
+            android:targetActivity="com.gokadzev.musify.FridayAudioActivity"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-
-        </activity>
+        </activity-alias>
 
 
         <!-- Flutter embedding meta-data -->

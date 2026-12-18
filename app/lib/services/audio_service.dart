@@ -33,6 +33,7 @@ import 'package:musify/main.dart';
 import 'package:musify/models/position_data.dart';
 import 'package:musify/services/friday_local_taste.dart';
 import 'package:musify/services/friday_valid_play.dart';
+import 'package:musify/services/friday_audio_controls.dart';
 import 'package:musify/services/android_equalizer_profile.dart';
 import 'package:musify/services/audio_service_android_auto.dart';
 import 'package:musify/services/common_services.dart';
@@ -139,6 +140,8 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   Future<AndroidEqualizerProfile>? _equalizerProbe;
   Future<void> _equalizerUpdates = Future<void>.value();
   int? _configuredEqualizerSession;
+  final _volumeBoost = FridayVolumeBoost();
+  Future<bool> _volumeBoostUpdates = Future<bool>.value(true);
 
   // Queue contents and active positions.
   final List<Map> _queueList = [];
@@ -158,6 +161,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
   bool _pendingForcedPlaybackStateUpdate = false;
   int _songTransitionCounter = 0;
   bool _queuePlayWhenReady = true;
+  Future<void>? _pendingTrackSwitchPause;
   bool _completionEventPending = false;
   bool _completionHandlerLoadStarted = false;
   String? _lastError;
@@ -338,6 +342,7 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
         // the app's AudioPlayer instance has not changed.
         _configuredEqualizerSession = null;
         if (id != null) unawaited(_applyEqualizerSettings());
+        unawaited(_applyVolumeBoost());
       });
     }
 
@@ -772,7 +777,47 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     await _saveEqualizerGains(gains);
   }
 
-  Future<void> resetEqualizerBands() => setEqualizerBandGains(const []);
+  Future<bool> _applyVolumeBoost() {
+    if (!isAndroidPlatform) return Future<bool>.value(false);
+    return _volumeBoostUpdates = _volumeBoostUpdates.then(
+      (_) => _volumeBoost.apply(
+        audioPlayer.androidAudioSessionId,
+        volumeBoostPercent.value,
+      ),
+    );
+  }
+
+  Future<bool> setVolumeBoost(int percent) async {
+    final value = readVolumePercent(percent);
+    volumeBoostPercent.value = value;
+    await addOrUpdateData<int>('settings', 'volumeBoostPercent', value);
+    return _applyVolumeBoost();
+  }
+
+  Future<void> resetEqualizerBands() async {
+    equalizerEnabled.value = false;
+    equalizerBandGains.value = const [];
+    volumeBoostPercent.value = originalVolumePercent;
+    selectedEqualizerPreset.value = null;
+    savedEqualizerCustomGains.value = const [];
+    await Future.wait([
+      addOrUpdateData<bool>('settings', 'equalizerEnabled', false),
+      addOrUpdateData<List<double>>('settings', 'equalizerBandGains', const []),
+      addOrUpdateData<int>(
+        'settings',
+        'volumeBoostPercent',
+        originalVolumePercent,
+      ),
+      addOrUpdateData<String?>('settings', 'selectedEqualizerPreset', null),
+      addOrUpdateData<List<double>>(
+        'settings',
+        'savedEqualizerCustomGains',
+        const [],
+      ),
+      _applyEqualizerSettings(changed: true),
+      _applyVolumeBoost(),
+    ]);
+  }
 
   bool _hasSignificantPositionChange(
     Duration currentPosition,
@@ -2061,6 +2106,17 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
     return transitionId != null && transitionId != _currentLoadingTransitionId;
   }
 
+  Future<void>? _pauseOutgoingTrackForSwitch() {
+    final pending = _pendingTrackSwitchPause;
+    if (pending != null) return pending;
+    if (!audioPlayer.playing) return null;
+
+    listeningStatsService.recordListeningSessionProgress(wasPlaying: true);
+    return _pendingTrackSwitchPause = audioPlayer.pause().whenComplete(() {
+      _pendingTrackSwitchPause = null;
+    });
+  }
+
   Future<bool> playSong(
     Map song, {
     String? mediaId,
@@ -2082,15 +2138,19 @@ class MusifyAudioHandler extends BaseAudioHandler implements AndroidAutoHost {
       }
 
       _lastError = null;
-      if (audioPlayer.playing) {
-        listeningStatsService.recordListeningSessionProgress(
-          wasPlaying: audioPlayer.playing,
-        );
-        await audioPlayer.pause();
-        if (_isStaleTransition(requestId)) return false;
-      }
+      if (_isStaleTransition(requestId)) return false;
+      final pause = _pauseOutgoingTrackForSwitch();
       final local = isLocalSongId(songData['ytid']);
-      final playback = await _resolvePlaybackSource(songData);
+      final source = _resolvePlaybackSource(songData);
+      // Resolve the selected stream while the native player pauses the old
+      // track. A second tap also waits for any outstanding pause: Just Audio
+      // can report playing=false before the native pause has completed.
+      final playback = pause == null
+          ? await source
+          : (await Future.wait<_PlaybackSource?>([
+              source,
+              pause.then((_) => null),
+            ])).first;
 
       // Abort if a newer song was requested while we were fetching the stream URL.
       // This is the primary guard against the race condition where a slow streaming

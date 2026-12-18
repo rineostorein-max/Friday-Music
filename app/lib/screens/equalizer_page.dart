@@ -25,6 +25,8 @@ import 'package:musify/constants/app_constants.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
 import 'package:musify/services/android_equalizer_profile.dart';
+import 'package:musify/services/data_manager.dart';
+import 'package:musify/services/friday_audio_controls.dart';
 import 'package:musify/services/settings_manager.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
@@ -58,10 +60,11 @@ class _EqualizerPageState extends State<EqualizerPage> {
   List<double> _gains = [];
   bool _enabled = equalizerEnabled.value;
   bool _isLoading = true;
-  String? _activePreset;
+  String? _activePreset = selectedEqualizerPreset.value;
+  int _boostPercent = volumeBoostPercent.value;
 
   // Preset IDs
-  static const List<String> _presetIds = [
+  static final List<String> _presetIds = [
     'balanced',
     'bassBoost',
     'trebleBoost',
@@ -69,6 +72,8 @@ class _EqualizerPageState extends State<EqualizerPage> {
     'rock',
     'pop',
     'electronic',
+    ...fridayTonalPresets.keys,
+    'custom',
   ];
 
   // Get localized name for a preset
@@ -88,8 +93,10 @@ class _EqualizerPageState extends State<EqualizerPage> {
         return context.l10n!.equalizerPresetPop;
       case 'electronic':
         return context.l10n!.equalizerPresetElectronic;
+      case 'custom':
+        return 'Custom';
       default:
-        return presetId;
+        return fridayTonalPresets[presetId] ?? presetId;
     }
   }
 
@@ -97,6 +104,12 @@ class _EqualizerPageState extends State<EqualizerPage> {
   List<double> _getPresetGains(String preset) {
     final bandCount = _params?.frequencies.length ?? 0;
     if (bandCount == 0) return [];
+    if (preset == 'custom') return savedEqualizerCustomGains.value;
+    if (fridayTonalPresets.containsKey(preset)) {
+      return _params!.frequencies
+          .map((hz) => fridayPresetGain(preset, hz))
+          .toList();
+    }
 
     // Normalize band index to 0-1 range for frequency distribution
     final normalizedGains = List<double>.generate(bandCount, (i) {
@@ -159,12 +172,74 @@ class _EqualizerPageState extends State<EqualizerPage> {
     final params = _params;
     if (params == null) return;
     await audioHandler.setEqualizerBandGains(presetGains);
+    if (!equalizerEnabled.value) {
+      await audioHandler.setEqualizerEnabled(true);
+    }
+    await _rememberPreset(preset);
     if (!mounted) return;
     setState(() {
       _gains = params.restoreGains(equalizerBandGains.value);
+      _enabled = equalizerEnabled.value;
       _activePreset = preset;
     });
   }
+
+  Future<void> _rememberPreset(String? preset) async {
+    selectedEqualizerPreset.value = preset;
+    await addOrUpdateData<String?>(
+      'settings',
+      'selectedEqualizerPreset',
+      preset,
+    );
+  }
+
+  Future<void> _saveCustom() async {
+    final saved = List<double>.of(_gains);
+    savedEqualizerCustomGains.value = saved;
+    await addOrUpdateData<List<double>>(
+      'settings',
+      'savedEqualizerCustomGains',
+      saved,
+    );
+    await _applyPreset('custom');
+  }
+
+  Future<void> _setVolumeBoost(double percent) async {
+    final supported = await audioHandler.setVolumeBoost(percent.round());
+    if (!mounted || supported) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Volume Boost is unavailable for this audio output.'),
+      ),
+    );
+  }
+
+  Widget _volumeBoostCard() => LiquidGlass(
+    radius: 22,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Volume Boost', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text(
+            '$_boostPercent% • 100% is original volume. Turn up gradually.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          Slider.adaptive(
+            value: _boostPercent.toDouble(),
+            min: originalVolumePercent.toDouble(),
+            max: maxVolumeBoostPercent.toDouble(),
+            divisions: 10,
+            label: '$_boostPercent%',
+            onChanged: (value) => setState(() => _boostPercent = value.round()),
+            onChangeEnd: _setVolumeBoost,
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   void initState() {
@@ -209,40 +284,44 @@ class _EqualizerPageState extends State<EqualizerPage> {
         actions: [
           IconButton(
             icon: const Icon(FluentIcons.arrow_clockwise_24_filled),
-            tooltip: context.l10n!.equalizerResetBands,
-            onPressed: () async {
-              final params = _params;
-              if (params == null) {
-                setState(() => _isLoading = true);
-                await _loadEqualizer();
-                return;
-              }
-              await audioHandler.resetEqualizerBands();
-              if (!mounted) return;
-              setState(() {
-                _gains = params.restoreGains(equalizerBandGains.value);
-                _activePreset = null;
-              });
-            },
+            tooltip: 'Reset audio settings',
+            onPressed: _isLoading
+                ? null
+                : () async {
+                    await audioHandler.resetEqualizerBands();
+                    if (!mounted) return;
+                    setState(() {
+                      _gains =
+                          _params?.restoreGains(equalizerBandGains.value) ?? [];
+                      _activePreset = null;
+                      _enabled = false;
+                      _boostPercent = originalVolumePercent;
+                    });
+                  },
           ),
         ],
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _params == null
-          ? Center(
-              child: Padding(
-                padding: commonSingleChildScrollViewPadding,
-                child: Text(
+          ? ListView(
+              padding: commonSingleChildScrollViewPadding,
+              children: [
+                _volumeBoostCard(),
+                const SizedBox(height: 24),
+                Text(
                   context.l10n!.equalizerInitFailed,
                   style: Theme.of(context).textTheme.bodyLarge,
                   textAlign: TextAlign.center,
                 ),
-              ),
+                const MiniPlayerBottomSpace(),
+              ],
             )
           : ListView(
               padding: commonSingleChildScrollViewPadding,
               children: [
+                _volumeBoostCard(),
+                const SizedBox(height: 16),
                 // Enable/Disable Section
                 LiquidGlass(
                   radius: 22,
@@ -304,7 +383,11 @@ class _EqualizerPageState extends State<EqualizerPage> {
                         children: _presetIds.map((presetId) {
                           final isActive = _activePreset == presetId;
                           return FilledButton(
-                            onPressed: () => _applyPreset(presetId),
+                            onPressed:
+                                presetId == 'custom' &&
+                                    savedEqualizerCustomGains.value.isEmpty
+                                ? null
+                                : () => _applyPreset(presetId),
                             style: FilledButton.styleFrom(
                               backgroundColor: isActive
                                   ? colorScheme.primary
@@ -319,6 +402,17 @@ class _EqualizerPageState extends State<EqualizerPage> {
                             ),
                           );
                         }).toList(),
+                      ),
+                      if (_activePreset == 'nightListening')
+                        const Padding(
+                          padding: EdgeInsets.only(top: 8),
+                          child: Text(
+                            'Softens bass and treble for quieter listening.',
+                          ),
+                        ),
+                      TextButton(
+                        onPressed: _saveCustom,
+                        child: const Text('Save Custom Preset'),
                       ),
                     ],
                   ),
@@ -432,6 +526,7 @@ class _EqualizerPageState extends State<EqualizerPage> {
                                                 index,
                                                 value,
                                               );
+                                          await _rememberPreset(null);
                                         },
                                       ),
                                     ],
