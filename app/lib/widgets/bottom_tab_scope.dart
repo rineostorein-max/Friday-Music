@@ -4,21 +4,13 @@ import 'package:material_ui/material_ui.dart';
 class BottomTabScrolls {
   final _controllers = <int, ScrollController>{};
 
-  FocusNode? _searchField;
-
-  void register(
-    int branch,
-    ScrollController controller, {
-    FocusNode? searchField,
-  }) {
+  void register(int branch, ScrollController controller) {
     _controllers[branch] = controller;
-    if (branch == 1) _searchField = searchField;
   }
 
   void unregister(int branch, ScrollController controller) {
     if (identical(_controllers[branch], controller)) {
       _controllers.remove(branch);
-      if (branch == 1) _searchField = null;
     }
   }
 
@@ -42,8 +34,6 @@ class BottomTabScrolls {
       );
     }
   }
-
-  void focusSearchField() => _searchField?.requestFocus();
 }
 
 class BottomTabScope extends InheritedWidget {

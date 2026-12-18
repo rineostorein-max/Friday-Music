@@ -24,7 +24,6 @@ import 'dart:async';
 import 'package:audio_service/audio_service.dart';
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/constants/app_brand.dart';
 import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
@@ -35,6 +34,8 @@ import 'package:musify/services/settings_manager.dart';
 import 'package:musify/utilities/async_loader.dart';
 import 'package:musify/widgets/flip_card.dart';
 import 'package:musify/widgets/friday_artwork_shimmer.dart';
+import 'package:musify/widgets/now_playing/lyrics_share_picker.dart';
+import 'package:musify/widgets/now_playing/playback_speed_control.dart';
 import 'package:musify/widgets/now_playing/synced_lyrics_view.dart';
 import 'package:musify/widgets/song_artwork.dart';
 import 'package:share_plus/share_plus.dart';
@@ -336,6 +337,7 @@ class _LyricsViewState extends State<NowPlayingLyrics> {
         return Column(
           children: [
             Expanded(child: body),
+            PlaybackSpeedControl(handler: audioHandler),
             TextButton.icon(
               onPressed: () => _selectLyrics(context, lyrics),
               icon: const Icon(FluentIcons.share_24_regular, size: 18),
@@ -348,72 +350,11 @@ class _LyricsViewState extends State<NowPlayingLyrics> {
   }
 
   Future<void> _selectLyrics(BuildContext context, Lyrics lyrics) async {
-    final lines = lyrics.text
-        .split('\n')
-        .map((line) => line.trim())
-        .where((line) => line.isNotEmpty)
-        .toList(growable: false);
-    if (lines.isEmpty) return;
-    final picked = <int>{};
-    final result = await showGlassBottomSheet<String>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (modal) => FractionallySizedBox(
-        heightFactor: .83,
-        child: StatefulBuilder(
-          builder: (context, setChoice) => Column(
-            children: [
-              ListTile(
-                title: const Text('Select lyrics'),
-                subtitle: const Text('Choose up to four lines to share'),
-                trailing: IconButton(
-                  icon: const Icon(FluentIcons.dismiss_24_regular),
-                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                  onPressed: () => Navigator.pop(modal),
-                ),
-              ),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: lines.length,
-                  itemBuilder: (_, i) => CheckboxListTile(
-                    value: picked.contains(i),
-                    title: Text(lines[i]),
-                    onChanged: picked.length < 4 || picked.contains(i)
-                        ? (value) => setChoice(() {
-                            if (value ?? false) {
-                              picked.add(i);
-                            } else {
-                              picked.remove(i);
-                            }
-                          })
-                        : null,
-                  ),
-                ),
-              ),
-              SafeArea(
-                top: false,
-                minimum: const EdgeInsets.all(14),
-                child: FilledButton.icon(
-                  onPressed: picked.isEmpty
-                      ? null
-                      : () {
-                          final ordered = picked.toList()..sort();
-                          Navigator.pop(
-                            modal,
-                            '${ordered.map((i) => lines[i]).join('\n')}\n\n'
-                            '— ${widget.metadata.title} · ${widget.metadata.artist ?? appDisplayName}',
-                          );
-                        },
-                  icon: const Icon(FluentIcons.share_24_regular),
-                  label: Text(context.l10n!.share),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
+    final metadata = widget.metadata;
+    final result = await showLyricsSharePicker(
+      context,
+      lyrics: lyrics.text,
+      credit: '${metadata.title} · ${metadata.artist ?? appDisplayName}',
     );
     if (result == null || !context.mounted) return;
     final box = context.findRenderObject() as RenderBox?;

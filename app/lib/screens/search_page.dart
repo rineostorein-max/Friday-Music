@@ -293,7 +293,7 @@ class _SearchPageState extends State<SearchPage> {
     if (!identical(_tabScrolls, scrolls)) {
       _tabScrolls?.unregister(1, _scroll);
       _tabScrolls = scrolls;
-      scrolls?.register(1, _scroll, searchField: _inputNode);
+      scrolls?.register(1, _scroll);
     }
     if (scope != null) _handleSearchTabVisibility(scope.activeBranch == 1);
   }
@@ -502,7 +502,8 @@ class _SearchPageState extends State<SearchPage> {
                 child: CustomSearchBar(
                   controller: _searchBar,
                   focusNode: _inputNode,
-                  labelText: '${context.l10n!.search}...',
+                  labelText: 'Search songs',
+                  refocusOnClear: false,
                   onChanged: _onChanged,
                   onSubmitted: (_) => _submit(),
                 ),

@@ -6,8 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hive_ce/hive_ce.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:musify/localization/app_localizations.dart';
 import 'package:musify/main.dart' show audioHandler;
 import 'package:musify/screens/bottom_navigation_page.dart';
+import 'package:musify/screens/search_page.dart';
 import 'package:musify/services/audio_service.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
 
@@ -62,7 +64,7 @@ class _PanelState extends State<_Panel> {
   );
 }
 
-GoRouter _testRouter() {
+GoRouter _testRouter({required bool realSearch}) {
   final keys = List.generate(4, (_) => GlobalKey<NavigatorState>());
   const paths = ['/home', '/search', '/library', '/settings'];
   return GoRouter(
@@ -78,7 +80,9 @@ GoRouter _testRouter() {
               routes: [
                 GoRoute(
                   path: paths[index],
-                  builder: (_, _) => _Panel(index),
+                  builder: (_, _) => realSearch && index == 1
+                      ? SearchPage(loadSongs: (_) async => [])
+                      : _Panel(index),
                   routes: [
                     GoRoute(
                       path: 'nested',
@@ -101,6 +105,7 @@ void main() {
     temp = await Directory.systemTemp.createTemp('friday-nav');
     Hive.init(temp.path);
     await Hive.openBox('settings');
+    await Hive.openBox('user');
     audioHandler = _NavAudio();
   });
 
@@ -109,14 +114,20 @@ void main() {
     await temp.delete(recursive: true);
   });
 
-  Future<GoRouter> mount(WidgetTester tester) async {
+  Future<GoRouter> mount(WidgetTester tester, {bool realSearch = false}) async {
     tester.view.physicalSize = const Size(390, 810);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
-    final router = _testRouter();
+    final router = _testRouter(realSearch: realSearch);
     addTearDown(router.dispose);
-    await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+    await tester.pumpWidget(
+      MaterialApp.router(
+        routerConfig: router,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+      ),
+    );
     await tester.pumpAndSettle();
     return router;
   }
@@ -171,6 +182,56 @@ void main() {
       expect(current.pixels, 0);
     });
   }
+
+  testWidgets('Search opens its keyboard only from the input field', (
+    tester,
+  ) async {
+    await mount(tester, realSearch: true);
+    await tester.tap(tab(1));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    final input = tester.widget<TextField>(field);
+    expect(find.text('Search songs'), findsOneWidget);
+    expect(input.focusNode!.hasFocus, false);
+    expect(tester.testTextInput.isVisible, false);
+
+    await tester.tap(tab(1));
+    await tester.pumpAndSettle();
+    expect(input.focusNode!.hasFocus, false);
+    expect(tester.testTextInput.isVisible, false);
+
+    await tester.tap(field);
+    await tester.pump();
+    expect(input.focusNode!.hasFocus, true);
+    expect(tester.testTextInput.isVisible, true);
+    await tester.enterText(field, 'Melody');
+    await tester.pump();
+    // InputDecorator retains the hint widget for layout as it fades out.
+    final hintOpacity = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            of: find.text('Search songs'),
+            matching: find.byType(AnimatedOpacity),
+          )
+          .first,
+    );
+    expect(hintOpacity.opacity, 0);
+    expect(find.text('Melody'), findsOneWidget);
+
+    await tester.tap(tab(0));
+    await tester.pump();
+    expect(input.focusNode!.hasFocus, false);
+    await tester.tap(tab(1));
+    await tester.pump();
+    expect(input.focusNode!.hasFocus, false);
+    expect(tester.testTextInput.isVisible, false);
+
+    await tester.tap(find.byTooltip('Clear text'));
+    await tester.pumpAndSettle();
+    expect(find.text('Search songs'), findsOneWidget);
+    expect(input.focusNode!.hasFocus, false);
+    expect(tester.testTextInput.isVisible, false);
+  });
 
   testWidgets('Settings detail stays after one tap and resets on the second', (
     tester,

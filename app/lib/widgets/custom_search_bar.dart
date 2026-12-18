@@ -29,6 +29,7 @@ class CustomSearchBar extends StatelessWidget {
     required this.controller,
     required this.focusNode,
     required this.labelText,
+    this.refocusOnClear = true,
     this.onChanged,
     this.loadingProgressNotifier,
   });
@@ -39,11 +40,12 @@ class CustomSearchBar extends StatelessWidget {
   final TextEditingController controller;
   final FocusNode focusNode;
   final String labelText;
+  final bool refocusOnClear;
 
   void _clear() {
     controller.clear();
     onChanged?.call('');
-    focusNode.requestFocus();
+    if (refocusOnClear) focusNode.requestFocus();
   }
 
   @override

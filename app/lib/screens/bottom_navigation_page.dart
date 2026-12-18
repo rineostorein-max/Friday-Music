@@ -321,16 +321,11 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
       return;
     }
 
-    final scroll = _tabScrolls.scrollToTop(
-      branch,
-      disableAnimations: MediaQuery.disableAnimationsOf(context),
-    );
     unawaited(
-      scroll.then((_) {
-        if (mounted && branch == 1 && widget.child.currentIndex == 1) {
-          _tabScrolls.focusSearchField();
-        }
-      }),
+      _tabScrolls.scrollToTop(
+        branch,
+        disableAnimations: MediaQuery.disableAnimationsOf(context),
+      ),
     );
   }
 
