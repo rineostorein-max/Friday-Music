@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -369,6 +370,8 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
       final cursors = <String?>[];
+      final next = Completer<MusicSearchPage>();
+      searchHistoryNotifier.value = ['Rap keyword from history'];
       Map track(int number) => {
         'ytid': '$number',
         'title': 'Rap $number',
@@ -387,16 +390,15 @@ void main() {
                       {...track(0), 'title': 'Unrelated Ballad'},
                       for (var i = 1; i <= 25; i++) track(i),
                     ], cursor: 'next')
-                  : MusicSearchPage([
-                      track(25),
-                      {...track(27), 'title': 'Unrelated Jazz'},
-                      track(26),
-                    ]);
+                  : next.future;
             },
           ),
         ),
       );
+      expect(find.text('Rap keyword from history'), findsOneWidget);
       await tester.enterText(find.byType(TextField), 'Rap');
+      await tester.pump();
+      expect(find.text('Rap keyword from history'), findsNothing);
       final search = tester.widget<CustomSearchBar>(
         find.byType(CustomSearchBar),
       );
@@ -420,9 +422,25 @@ void main() {
       position.jumpTo(position.maxScrollExtent * .50);
       await tester.pump();
       expect(cursors, [null]);
-      position.jumpTo(position.maxScrollExtent * .69);
+      position.jumpTo(position.maxScrollExtent * .64);
       await tester.pump();
-      expect(cursors.take(2), [null, 'next']);
+      expect(cursors, [null, 'next']);
+      position.jumpTo(position.maxScrollExtent);
+      await tester.pump();
+      expect(find.text('Loading songs…'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      next.complete(
+        MusicSearchPage([
+          track(25),
+          {...track(27), 'title': 'Unrelated Jazz'},
+          track(26),
+        ]),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.text('Loading songs…'), findsNothing);
+      position.jumpTo(position.maxScrollExtent * .64);
+      await tester.pump();
       await tester.scrollUntilVisible(
         find.text('Rap 20'),
         300,

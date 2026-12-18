@@ -48,7 +48,6 @@ import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
 import 'package:musify/widgets/section_title.dart';
 import 'package:musify/widgets/song_bar.dart';
-import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 import 'package:youtube_music_explode_dart/youtube_music_explode_dart.dart'
     show YoutubeMusicExplode;
 
@@ -64,7 +63,7 @@ void reloadSearchHistoryFromStorage() {
 
 const _maxHistoryItems = 30;
 const _queryDebounce = Duration(milliseconds: 300);
-const _searchPrefetchDepth = .68;
+const _searchPrefetchDepth = .62;
 const _searchBatchSize = 30;
 const _discoverHistoryKey = 'searchDiscoverySeenV1';
 
@@ -92,8 +91,6 @@ class _SearchPageState extends State<SearchPage> {
 
   final _scroll = ScrollController();
   Timer? _queryTimer;
-  YoutubeExplode? _keywordClient;
-  List<String> _keywords = const [];
   YoutubeMusicExplode? _searchClient;
   YoutubeMusicExplode? _discoveryClient;
   Object? _discoveryRequest;
@@ -152,7 +149,6 @@ class _SearchPageState extends State<SearchPage> {
     } else {
       _inputNode.unfocus();
       _stopDiscovery();
-      _stopKeywordRequest();
     }
   }
 
@@ -265,12 +261,6 @@ class _SearchPageState extends State<SearchPage> {
     _discovering = false;
   }
 
-  void _stopKeywordRequest() {
-    final client = _keywordClient;
-    _keywordClient = null;
-    client?.close();
-  }
-
   void _stopSongRequest() {
     _session?.close();
     _session = null;
@@ -312,7 +302,6 @@ class _SearchPageState extends State<SearchPage> {
   void dispose() {
     _tabScrolls?.unregister(1, _scroll);
     _queryTimer?.cancel();
-    _stopKeywordRequest();
     _stopSongRequest();
     _stopDiscovery();
     _scroll.dispose();
@@ -333,7 +322,6 @@ class _SearchPageState extends State<SearchPage> {
     setState(() {
       _resetResults();
       _stopDiscovery();
-      _keywords = const [];
       _activeQuery = '';
     });
     _queryTimer = Timer(_queryDebounce, () {
@@ -360,7 +348,6 @@ class _SearchPageState extends State<SearchPage> {
   }
 
   void _resetResults() {
-    _stopKeywordRequest();
     _stopSongRequest();
     for (final song in _songs.take(25)) {
       if (song['ytid'] case final String id) _querySeen.add(id);
@@ -381,7 +368,6 @@ class _SearchPageState extends State<SearchPage> {
       _resetResults();
       if (query.isNotEmpty) _stopDiscovery();
       _activeQuery = query;
-      _keywords = const [];
     });
     if (query.isEmpty) {
       _queueDiscovery();
@@ -389,12 +375,6 @@ class _SearchPageState extends State<SearchPage> {
     }
     if (isBlockedVocalSearch(query)) return;
 
-    if (widget.loadPage == fetchMusicSearchPage &&
-        widget.loadSongs == null &&
-        query.length >= 2 &&
-        !offlineMode.value) {
-      unawaited(_loadKeywords(query));
-    }
     final legacy = widget.loadSongs;
     final client = _searchClient =
         legacy == null && widget.loadPage == fetchMusicSearchPage
@@ -421,24 +401,6 @@ class _SearchPageState extends State<SearchPage> {
     await _loadNext();
   }
 
-  Future<void> _loadKeywords(String query) async {
-    final client = _keywordClient = YoutubeExplode();
-    try {
-      final keywords = await client.search
-          .getQuerySuggestions(query)
-          .timeout(const Duration(seconds: 2));
-      if (!mounted ||
-          _keywordClient != client ||
-          _searchBar.text.trim() != query)
-        return;
-      setState(() => _keywords = keywords.take(12).toList(growable: false));
-    } on Object {
-      // Saved keyword history still works when autocomplete is unavailable.
-    } finally {
-      if (_keywordClient == client) _stopKeywordRequest();
-    }
-  }
-
   void _loadNearEnd() {
     if (_searchTabActive == false ||
         !_scroll.hasClients ||
@@ -448,10 +410,9 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
     final position = _scroll.position;
-    // Fetch at 68% depth, well before the existing bottom control is visible.
-    // The pixel guard also helps an especially short first provider page.
+    // Start before the footer is visible, even with a short provider page.
     if (position.pixels < position.maxScrollExtent * _searchPrefetchDepth &&
-        position.extentAfter > 420) {
+        position.extentAfter > 600) {
       return;
     }
     unawaited(_loadNext());
@@ -466,12 +427,9 @@ class _SearchPageState extends State<SearchPage> {
       if (manual) _emptyAutoPages = 0;
     });
     try {
-      // Render the first nonempty provider page immediately. Subsequent
-      // calls can combine small continuation pages in the background.
-      final songs = await session.loadNext(
-        targetSize: _songs.isEmpty ? 1 : _searchBatchSize,
-        maxSize: _searchBatchSize,
-      );
+      // Show each nonempty provider page without waiting for extra requests
+      // just to fill a batch. The post-layout check prefetches further ahead.
+      final songs = await session.loadNext(maxSize: _searchBatchSize);
       if (!mounted || _session != session) return;
       setState(() {
         _songs.addAll(songs);
@@ -557,12 +515,11 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
             if (input.isEmpty) ..._buildDiscoverySlivers(primaryColor),
-            SliverPadding(
-              padding: commonSingleChildScrollViewPadding,
-              sliver: SliverToBoxAdapter(
-                child: _buildQueries(input, primaryColor),
+            if (input.isEmpty)
+              SliverPadding(
+                padding: commonSingleChildScrollViewPadding,
+                sliver: SliverToBoxAdapter(child: _buildHistory()),
               ),
-            ),
             if (_activeQuery.isNotEmpty)
               ..._buildResultSlivers(context, primaryColor),
             const SliverMiniPlayerBottomSpace(),
@@ -603,46 +560,34 @@ class _SearchPageState extends State<SearchPage> {
       ),
   ];
 
-  /// Keyword completions are text-only and stay above playable results.
-  Widget _buildQueries(String input, Color primaryColor) {
+  // History is available only before typing; active results are song-only.
+  Widget _buildHistory() {
     return ValueListenableBuilder<List>(
       key: const ValueKey('queries'),
       valueListenable: searchHistoryNotifier,
       builder: (context, history, _) {
-        final isHistory = input.isEmpty;
-        final needle = input.toLowerCase();
         final seen = <String>{};
-        final items =
-            [...history.whereType<String>(), if (!isHistory) ..._keywords]
-                .map((query) => query.trim())
-                .where((query) {
-                  if (query.isEmpty || isBlockedVocalSearch(query))
-                    return false;
-                  final key = query.toLowerCase();
-                  return (isHistory ||
-                          (key != needle && key.contains(needle))) &&
-                      seen.add(key);
-                })
-                .take(isHistory ? _maxHistoryItems : 8)
-                .toList();
+        final items = history
+            .whereType<String>()
+            .map((query) => query.trim())
+            .where(
+              (query) =>
+                  query.isNotEmpty &&
+                  !isBlockedVocalSearch(query) &&
+                  seen.add(query.toLowerCase()),
+            )
+            .take(_maxHistoryItems)
+            .toList();
         if (items.isEmpty) return const SizedBox.shrink();
         return Column(
           children: [
-            if (!isHistory)
-              SectionTitle(
-                'Suggestions',
-                primaryColor,
-                icon: FluentIcons.search_24_regular,
-              ),
             for (var i = 0; i < items.length; i++)
               CustomBar(
                 items[i],
                 FluentIcons.search_24_regular,
                 borderRadius: getItemBorderRadius(i, items.length),
                 onTap: () => _submit(items[i]),
-                onLongPress: isHistory
-                    ? () => _removeFromHistory(items[i])
-                    : null,
+                onLongPress: () => _removeFromHistory(items[i]),
               ),
           ],
         );
@@ -682,13 +627,22 @@ class _SearchPageState extends State<SearchPage> {
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 14),
           child: Center(
-            child: _loadingMore && _songs.isEmpty
-                ? const SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+            child: _loadingMore
+                ? SizedBox(
+                    key: const ValueKey('search-results-loading'),
+                    width: 132,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Loading songs…',
+                          style: TextStyle(color: primaryColor),
+                        ),
+                        const SizedBox(height: 6),
+                        const LinearProgressIndicator(minHeight: 2),
+                      ],
+                    ),
                   )
-                : _loadingMore
-                ? const SizedBox(height: 20)
                 : hasMore
                 ? TextButton(
                     onPressed: () => unawaited(_loadNext(manual: true)),
