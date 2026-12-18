@@ -44,6 +44,10 @@ void showNowPlaying(BuildContext context, {WidgetBuilder? pageBuilder}) {
   final navigator = Navigator.of(context, rootNavigator: true);
   if (!_openNowPlayingNavigators.add(navigator)) return;
 
+  // Drop an active text field before pushing over the shell. Otherwise the
+  // nested tab's focus history restores the field (and IME) on player pop.
+  FocusManager.instance.primaryFocus?.unfocus();
+
   unawaited(
     navigator
         .push<void>(

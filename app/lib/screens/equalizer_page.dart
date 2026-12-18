@@ -239,6 +239,7 @@ class _EqualizerPageState extends State<EqualizerPage> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final contentPadding = commonSingleChildScrollViewPadding.copyWith(top: 14);
 
     return Scaffold(
       appBar: GlassAppBar(
@@ -266,7 +267,7 @@ class _EqualizerPageState extends State<EqualizerPage> {
           ? const Center(child: CircularProgressIndicator())
           : _params == null
           ? ListView(
-              padding: commonSingleChildScrollViewPadding,
+              padding: contentPadding,
               children: [
                 Text(
                   context.l10n!.equalizerInitFailed,
@@ -277,7 +278,7 @@ class _EqualizerPageState extends State<EqualizerPage> {
               ],
             )
           : ListView(
-              padding: commonSingleChildScrollViewPadding,
+              padding: contentPadding,
               children: [
                 // Enable/Disable Section
                 LiquidGlass(

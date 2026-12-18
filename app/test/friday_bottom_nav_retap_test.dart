@@ -13,7 +13,20 @@ import 'package:musify/screens/search_page.dart';
 import 'package:musify/services/audio_service.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
 
+const _searchSong = {
+  'ytid': 'test-song',
+  'title': 'Fixture melody',
+  'artist': 'Fixture artist',
+};
+
 class _NavAudio extends BaseAudioHandler implements MusifyAudioHandler {
+  String? selectedId;
+
+  @override
+  Future<void> playSelectedTrack(Map song, {required bool replaceQueue}) async {
+    selectedId = song['ytid'] as String;
+  }
+
   @override
   Future<void> skipToNext({bool playWhenReady = true}) async {}
 
@@ -81,7 +94,7 @@ GoRouter _testRouter({required bool realSearch}) {
                 GoRoute(
                   path: paths[index],
                   builder: (_, _) => realSearch && index == 1
-                      ? SearchPage(loadSongs: (_) async => [])
+                      ? SearchPage(loadSongs: (_) async => [_searchSong])
                       : _Panel(index),
                   routes: [
                     GoRoute(
@@ -106,6 +119,7 @@ void main() {
     Hive.init(temp.path);
     await Hive.openBox('settings');
     await Hive.openBox('user');
+    await Hive.openBox('userNoBackup');
     audioHandler = _NavAudio();
   });
 
@@ -231,6 +245,47 @@ void main() {
     expect(find.text('Search songs'), findsOneWidget);
     expect(input.focusNode!.hasFocus, false);
     expect(tester.testTextInput.isVisible, false);
+  });
+
+  testWidgets('returning from a Search song never restores keyboard focus', (
+    tester,
+  ) async {
+    await mount(tester, realSearch: true);
+    await tester.tap(tab(1));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    await tester.enterText(field, 'Melody');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pumpAndSettle();
+    final input = tester.widget<TextField>(field);
+    expect(input.focusNode!.hasFocus, true);
+    expect(tester.testTextInput.isVisible, true);
+
+    // Tap a result while the input still owns focus, without submitting.
+    for (final swipe in [false, true]) {
+      await tester.tap(find.text('Fixture melody'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.text('Now playing'), findsOneWidget);
+      expect((audioHandler as _NavAudio).selectedId, 'test-song');
+      if (swipe) {
+        await tester.drag(find.text('Now playing'), const Offset(0, 70));
+      } else {
+        await tester.tap(find.byKey(const ValueKey('lokify-player-back')));
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture melody'), findsOneWidget);
+      expect(find.text('Melody'), findsOneWidget);
+      expect(input.focusNode!.hasFocus, false);
+      expect(tester.testTextInput.isVisible, false);
+      await tester.tap(field);
+      await tester.pump();
+      expect(tester.testTextInput.isVisible, true);
+    }
+    // Let the SongBar title's delayed marquee check finish after teardown.
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 
   testWidgets('Settings detail stays after one tap and resets on the second', (
