@@ -4,7 +4,7 @@
 
 <p align="center">An Android music player built with Flutter.</p>
 
-<p align="center"><a href="https://rineostorein-max.github.io/FridayMusicApp/">Official website</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/download/v14.2.2/Friday-Music.apk">Download APK</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/tag/v14.2.2">v14.2.2</a></p>
+<p align="center"><a href="https://rineostorein-max.github.io/FridayMusicApp/">Official website</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/download/v16.3.7/Friday-Music.apk">Download APK</a> · <a href="https://github.com/rineostorein-max/Friday-Music/releases/tag/v16.3.7">v16.3.7</a></p>
 
 ## Features
 
@@ -14,17 +14,18 @@
 - **Library:** Manage playlists, liked songs, and recently played tracks.
 - **Offline Songs:** Find and play tracks saved on your device.
 
-## Screenshots
+## Gallery
 
-| Preview | Preview |
-| :---: | :---: |
-| <a href="docs/screenshots/splash.jpg"><img src="docs/screenshots/splash.jpg" alt="Launch screen" width="170"></a><br>Launch screen | <a href="docs/screenshots/home.jpg"><img src="docs/screenshots/home.jpg" alt="Home and Quick picks" width="170"></a><br>Home and Quick picks |
-| <a href="docs/screenshots/search.jpg"><img src="docs/screenshots/search.jpg" alt="Search and recommendations" width="170"></a><br>Search and recommendations | <a href="docs/screenshots/now-playing.jpg"><img src="docs/screenshots/now-playing.jpg" alt="Now Playing" width="170"></a><br>Now Playing |
-| <a href="docs/screenshots/library.jpg"><img src="docs/screenshots/library.jpg" alt="Library and playlists" width="170"></a><br>Library and playlists | <a href="docs/screenshots/offline-songs.jpg"><img src="docs/screenshots/offline-songs.jpg" alt="Offline Songs" width="170"></a><br>Offline Songs |
+<p align="center">
+<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-home.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-home-thumb.webp" alt="Home and Quick picks" width="155"></a>
+<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-player.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-player-thumb.webp" alt="Now playing" width="155"></a>
+<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-search.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-search-thumb.webp" alt="Search" width="155"></a>
+<a href="https://rineostorein-max.github.io/FridayMusicApp/gallery-settings.webp"><img src="https://rineostorein-max.github.io/FridayMusicApp/gallery-settings-thumb.webp" alt="Settings" width="155"></a>
+</p>
 
 ## Browse the source
 
-The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code.
+The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code. The [v16.3.7 source tag](https://github.com/rineostorein-max/Friday-Music/tree/v16.3.7) is the exact source snapshot for the published APK.
 
 | Area | Files |
 | --- | --- |
