@@ -60,7 +60,7 @@ BoxDecoration liquidGlassDecoration(
       : Colors.white;
   final top = Color.alphaBlend(
     tint.withValues(
-      alpha: selected ? .17 : (dark ? (oled ? .145 : .105) : .61),
+      alpha: selected ? .22 : (dark ? (oled ? .14 : .10) : .61),
     ),
     colors.surfaceContainerHigh.withValues(alpha: dense ? .94 : .66),
   );
@@ -76,7 +76,8 @@ BoxDecoration liquidGlassDecoration(
     gradient: LinearGradient(
       begin: Alignment.topLeft,
       end: Alignment.bottomRight,
-      colors: [top, bottom],
+      stops: const [0, .45, 1],
+      colors: [top, Color.lerp(top, bottom, .72)!, bottom],
     ),
     border: Border.fromBorderSide(
       selected

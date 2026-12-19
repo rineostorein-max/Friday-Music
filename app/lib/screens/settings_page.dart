@@ -33,7 +33,6 @@ import 'package:musify/services/common_services.dart';
 import 'package:musify/services/data_manager.dart';
 import 'package:musify/services/friday_local_taste.dart';
 import 'package:musify/services/listening_completion_profile.dart';
-import 'package:musify/services/listening_stats_service.dart';
 import 'package:musify/services/playlist_download_service.dart';
 import 'package:musify/services/settings_manager.dart';
 import 'package:musify/theme/app_colors.dart';
@@ -45,8 +44,7 @@ import 'package:musify/widgets/accent_picker.dart';
 import 'package:musify/widgets/bottom_sheet_bar.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
 import 'package:musify/widgets/confirmation_dialog.dart';
-import 'package:musify/widgets/custom_bar.dart';
-import 'package:musify/widgets/developer_credit_badge.dart';
+import 'package:musify/widgets/friday_editorial_header.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
@@ -86,7 +84,17 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final content = Column(
       children: <Widget>[
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 5, 4, 10),
+          child: FridayEditorialHeader(
+            eyebrow: 'YOUR PREFERENCES',
+            title: 'Set the mood',
+            description: 'Make Friday Music look and sound right for you.',
+            icon: Icons.tune_rounded,
+          ),
+        ),
         _buildPreferencesSection(context),
+        _buildListeningSection(context),
         _buildToolsSection(context),
         _buildAppDetails(context),
         const MiniPlayerBottomSpace(),
@@ -114,7 +122,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _buildPreferencesSection(BuildContext context) {
     return _SettingsSection(
       key: const ValueKey('settings-preferences-glass'),
-      title: context.l10n!.preferences,
+      title: 'Appearance',
       icon: FluentIcons.options_24_filled,
       rows: [
         _SettingsBar(
@@ -145,17 +153,6 @@ class _SettingsPageState extends State<SettingsPage> {
           FluentIcons.translate_24_regular,
           onTap: () => _showLanguagePicker(context),
         ),
-        _SettingsBar(
-          context.l10n!.audioQuality,
-          FluentIcons.music_note_1_24_regular,
-          onTap: () => _showAudioQualityPicker(context),
-        ),
-        if (isAndroidPlatform)
-          _SettingsBar(
-            context.l10n!.equalizer,
-            FluentIcons.data_histogram_24_regular,
-            onTap: () => context.push('/settings/equalizer'),
-          ),
         if (themeMode == ThemeMode.dark)
           _SettingsBar(
             context.l10n!.pureBlackTheme,
@@ -166,86 +163,63 @@ class _SettingsPageState extends State<SettingsPage> {
               onChanged: (value) => _togglePureBlack(context, value),
             ),
           ),
-        ValueListenableBuilder<LokifyAccent>(
-          valueListenable: lokifyAccent,
-          builder: (context, accent, _) => _SettingsBar(
-            context.l10n!.dynamicColor,
-            FluentIcons.toggle_left_24_regular,
-            description: context.l10n!.dynamicColorDescription,
-            trailing: Switch(
-              key: const ValueKey('lokify-dynamic-accent'),
-              value: accent.followSystem,
-              onChanged: (value) => _changeAccent(context, followSystem: value),
-            ),
-          ),
-        ),
-
-        ValueListenableBuilder<bool>(
-          valueListenable: showAudioQualityBadge,
-          builder: (_, value, __) {
-            return _SettingsBar(
-              context.l10n!.audioQualityBadge,
-              FluentIcons.badge_24_regular,
-              description: context.l10n!.audioQualityBadgeDescription,
-              trailing: Switch(
-                value: value,
-                onChanged: (value) => _toggleAudioQualityBadge(context, value),
-              ),
-            );
-          },
-        ),
-        ValueListenableBuilder<bool>(
-          valueListenable: syncedLyricsEnabled,
-          builder: (_, value, __) {
-            return _SettingsBar(
-              context.l10n!.syncedLyrics,
-              FluentIcons.text_quote_24_regular,
-              description: context.l10n!.syncedLyricsDescription,
-              trailing: Switch(
-                value: value,
-                onChanged: (value) => _toggleSyncedLyrics(context, value),
-              ),
-            );
-          },
-        ),
-        ValueListenableBuilder<bool>(
-          valueListenable: wrappedEnabled,
-          builder: (_, value, __) {
-            return _SettingsBar(
-              context.l10n!.listeningStats,
-              FluentIcons.clock_24_regular,
-              description: context.l10n!.listeningStatsDescription,
-              trailing: Switch(
-                value: value,
-                onChanged: (value) => _toggleWrapped(context, value),
-              ),
-            );
-          },
-        ),
-        ValueListenableBuilder<bool>(
-          valueListenable: playNextSongAutomatically,
-          builder: (_, value, __) {
-            return _SettingsBar(
-              context.l10n!.automaticSongPicker,
-              FluentIcons.music_note_2_play_20_regular,
-              description: context.l10n!.automaticSongPickerDescription,
-              trailing: Switch(
-                value: value,
-                onChanged: (value) {
-                  _toggleAutoPlayNext(context, value);
-                },
-              ),
-            );
-          },
-        ),
       ],
     );
   }
 
+  Widget _buildListeningSection(BuildContext context) => _SettingsSection(
+    title: 'Listening',
+    icon: Icons.headphones_rounded,
+    rows: [
+      _SettingsBar(
+        context.l10n!.audioQuality,
+        FluentIcons.music_note_1_24_regular,
+        onTap: () => _showAudioQualityPicker(context),
+      ),
+      if (isAndroidPlatform)
+        _SettingsBar(
+          context.l10n!.equalizer,
+          FluentIcons.data_histogram_24_regular,
+          onTap: () => context.push('/settings/equalizer'),
+        ),
+      ValueListenableBuilder<bool>(
+        valueListenable: syncedLyricsEnabled,
+        builder: (_, value, __) {
+          return _SettingsBar(
+            context.l10n!.syncedLyrics,
+            FluentIcons.text_quote_24_regular,
+            description: context.l10n!.syncedLyricsDescription,
+            trailing: Switch(
+              value: value,
+              onChanged: (value) => _toggleSyncedLyrics(context, value),
+            ),
+          );
+        },
+      ),
+      ValueListenableBuilder<bool>(
+        valueListenable: playNextSongAutomatically,
+        builder: (_, value, __) {
+          return _SettingsBar(
+            context.l10n!.automaticSongPicker,
+            FluentIcons.music_note_2_play_20_regular,
+            description: context.l10n!.automaticSongPickerDescription,
+            trailing: Switch(
+              value: value,
+              onChanged: (value) {
+                _toggleAutoPlayNext(context, value);
+              },
+            ),
+          );
+        },
+      ),
+    ],
+  );
+
   Widget _buildToolsSection(BuildContext context) {
     return _SettingsSection(
       key: const ValueKey('settings-tools-glass'),
-      title: context.l10n!.tools,
+      title: 'Storage & history',
+      collapsible: true,
       icon: FluentIcons.toolbox_24_filled,
       rows: [
         _SettingsBar(
@@ -329,18 +303,6 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             const SizedBox(height: 4),
             const Text('v$appVersion', textAlign: TextAlign.center),
-            const SizedBox(height: 4),
-            const Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                SizedBox(width: 26),
-                Flexible(
-                  child: Text('Abdul Samad', textAlign: TextAlign.center),
-                ),
-                SizedBox(width: 6),
-                DeveloperCreditBadge(gold: false),
-              ],
-            ),
           ],
         ),
       ),
@@ -493,36 +455,10 @@ class _SettingsPageState extends State<SettingsPage> {
     showToast(context, context.l10n!.settingChangedMsg);
   }
 
-  void _toggleAudioQualityBadge(BuildContext context, bool value) {
-    addOrUpdateData<bool>('settings', 'showAudioQualityBadge', value);
-    showAudioQualityBadge.value = value;
-    showToast(context, context.l10n!.settingChangedMsg);
-  }
-
   void _toggleSyncedLyrics(BuildContext context, bool value) {
     addOrUpdateData<bool>('settings', 'syncedLyricsEnabled', value);
     syncedLyricsEnabled.value = value;
     showToast(context, context.l10n!.settingChangedMsg);
-  }
-
-  Future<void> _toggleWrapped(BuildContext context, bool value) async {
-    if (!value) {
-      audioHandler.resetListeningStatsSession(
-        countCurrentTick: true,
-        flushStats: false,
-      );
-      await listeningStatsService.flush();
-    }
-
-    await addOrUpdateData<bool>('settings', 'wrappedEnabled', value);
-    wrappedEnabled.value = value;
-    listeningStatsService.reload();
-    if (value) {
-      audioHandler.startListeningStatsSessionIfNeeded();
-    }
-    if (context.mounted) {
-      showToast(context, context.l10n!.settingChangedMsg);
-    }
   }
 
   void _toggleAutoPlayNext(BuildContext context, bool value) {
@@ -563,15 +499,44 @@ class _SettingsSection extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.rows,
+    this.collapsible = false,
   });
 
   final String title;
   final IconData icon;
   final List<Widget> rows;
+  final bool collapsible;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final contents = [
+      for (var index = 0; index < rows.length; index++) ...[
+        if (index > 0)
+          Divider(
+            height: 1,
+            indent: 62,
+            endIndent: 16,
+            color: scheme.outlineVariant.withValues(alpha: .35),
+          ),
+        rows[index],
+      ],
+    ];
+    if (collapsible) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 16),
+        child: LiquidGlass(
+          radius: 22,
+          child: ExpansionTile(
+            leading: Icon(icon),
+            title: Text(title),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            children: contents,
+          ),
+        ),
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -580,18 +545,7 @@ class _SettingsSection extends StatelessWidget {
           radius: 22,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var index = 0; index < rows.length; index++) ...[
-                if (index > 0)
-                  Divider(
-                    height: 1,
-                    indent: 78,
-                    endIndent: 14,
-                    color: scheme.outlineVariant.withValues(alpha: .42),
-                  ),
-                rows[index],
-              ],
-            ],
+            children: contents,
           ),
         ),
       ],
@@ -599,13 +553,42 @@ class _SettingsSection extends StatelessWidget {
   }
 }
 
-/// Preserve the original ink, controls and text while letting glass show through.
-class _SettingsBar extends CustomBar {
-  _SettingsBar(
-    super.tileName,
-    super.tileIcon, {
-    super.description,
-    super.onTap,
-    super.trailing,
-  }) : super(backgroundColor: Colors.transparent);
+class _SettingsBar extends StatelessWidget {
+  const _SettingsBar(
+    this.title,
+    this.icon, {
+    this.description,
+    this.onTap,
+    this.trailing,
+  });
+
+  final String title;
+  final IconData icon;
+  final String? description;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14),
+      leading: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.primaryContainer,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: SizedBox.square(
+          dimension: 36,
+          child: Icon(icon, color: colors.onPrimaryContainer, size: 20),
+        ),
+      ),
+      title: Text(title),
+      subtitle: description == null ? null : Text(description!),
+      trailing: trailing ??
+          (onTap == null ? null : const Icon(Icons.chevron_right_rounded)),
+      onTap: onTap,
+    );
+  }
 }

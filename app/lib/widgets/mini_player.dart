@@ -42,9 +42,9 @@ class MiniPlayer extends StatefulWidget {
   const MiniPlayer({super.key});
 
   static const double playerHeight = 72;
-  static const double _borderRadius = 38;
+  static const double _borderRadius = 22;
   static const double _artworkSize = 52;
-  static const double _artworkRadius = 28;
+  static const double _artworkRadius = 14;
 
   @override
   State<MiniPlayer> createState() => _MiniPlayerState();

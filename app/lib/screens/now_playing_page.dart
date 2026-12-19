@@ -100,7 +100,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
         isScrollControlled: true,
         showDragHandle: true,
         builder: (_) => const FractionallySizedBox(
-          heightFactor: .72,
+          heightFactor: .78,
           child: SafeArea(top: false, child: QueueWidget()),
         ),
       ),
@@ -176,7 +176,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                 HomePlaybackTint(
                   artwork: metadata.artUri,
                   active: true,
-                  fadeAt: .82,
+                  fadeAt: .96,
                 ),
                 Column(
                   children: [
@@ -235,11 +235,11 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'Now playing',
+                      'NOW PLAYING',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontSize: 18,
-                        letterSpacing: 1.15,
+                        fontSize: 13,
+                        letterSpacing: 2.15,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
@@ -362,8 +362,10 @@ class _PlayerLayout extends StatelessWidget {
           ),
         );
         final glassControls = LiquidGlass(
-          radius: 30,
+          radius: 32,
           dense: true,
+          selected: true,
+          selectedTint: colors.primary,
           padding: EdgeInsets.fromLTRB(
             constraints.maxWidth < 360 ? 4 : 12,
             18,

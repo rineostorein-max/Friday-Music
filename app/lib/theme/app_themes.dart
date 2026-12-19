@@ -163,13 +163,12 @@ ThemeData getAppTheme(ColorScheme colorScheme, {bool? pureBlack}) {
       scrolledUnderElevation: 0,
       centerTitle: true,
       titleTextStyle: TextStyle(
-        fontSize: 30,
-        fontFamily: 'paytoneOne',
-        fontWeight: FontWeight.w500,
-        color: effectiveColorScheme.primary,
-        letterSpacing: -0.5,
+        fontSize: 24,
+        fontWeight: FontWeight.w800,
+        color: effectiveColorScheme.onSurface,
+        letterSpacing: -.45,
       ),
-      toolbarHeight: 64,
+      toolbarHeight: 56,
       iconTheme: IconThemeData(
         color: effectiveColorScheme.onSurfaceVariant,
         size: 24,
@@ -180,8 +179,8 @@ ThemeData getAppTheme(ColorScheme colorScheme, {bool? pureBlack}) {
       ),
     ),
     listTileTheme: base.listTileTheme.copyWith(
-      textColor: effectiveColorScheme.primary,
-      iconColor: effectiveColorScheme.primary,
+      textColor: effectiveColorScheme.onSurface,
+      iconColor: effectiveColorScheme.onSurfaceVariant,
     ),
     sliderTheme: base.sliderTheme.copyWith(
       year2023: false,
@@ -214,7 +213,7 @@ ThemeData getAppTheme(ColorScheme colorScheme, {bool? pureBlack}) {
                 ? _pureBlackContainerHigh
                 : colorScheme.surfaceContainerHigh),
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(25),
+        borderRadius: BorderRadius.circular(19),
         borderSide: BorderSide(
           color: effectiveColorScheme.outlineVariant.withValues(alpha: .6),
         ),

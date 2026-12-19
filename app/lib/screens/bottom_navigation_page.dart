@@ -184,16 +184,16 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
                 bottomNavigationBar: !isLargeScreen
                     ? SafeArea(
                         top: false,
-                        minimum: const EdgeInsets.fromLTRB(11, 2, 11, 7),
+                        minimum: const EdgeInsets.fromLTRB(14, 3, 14, 9),
                         child: LiquidGlass(
                           key: const ValueKey('lokify-glass-dock'),
-                          radius: 32,
-                          frosted: true,
+                          radius: 27,
+                          dense: true,
                           shadow: false,
                           child: NavigationBar(
                             backgroundColor: Colors.transparent,
                             surfaceTintColor: Colors.transparent,
-                            height: 61,
+                            height: 65,
                             selectedIndex: _getCurrentIndex(
                               items,
                               isOfflineMode,
@@ -201,7 +201,7 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
                             labelBehavior:
                                 languageSetting == const Locale('en', '')
                                 ? NavigationDestinationLabelBehavior
-                                      .onlyShowSelected
+                                      .alwaysShow
                                 : NavigationDestinationLabelBehavior.alwaysHide,
                             onDestinationSelected: (index) =>
                                 _onTabTapped(index, items),

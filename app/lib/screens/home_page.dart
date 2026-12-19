@@ -22,11 +22,9 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
-import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:musify/constants/app_brand.dart';
 import 'package:musify/constants/app_constants.dart';
-import 'package:musify/extensions/l10n.dart';
 import 'package:musify/main.dart';
 import 'package:musify/services/echo_discovery.dart';
 import 'package:musify/services/friday_local_taste.dart';
@@ -36,12 +34,12 @@ import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/home_seen_ledger.dart';
 import 'package:musify/services/home_startup_preview.dart';
 import 'package:musify/services/settings_manager.dart'
-    show announcementURL, offlineMode;
+    show offlineMode;
 import 'package:musify/utilities/app_utils.dart';
-import 'package:musify/widgets/announcement_box.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
 import 'package:musify/widgets/developer_profile.dart';
 import 'package:musify/widgets/echo_discovery.dart';
+import 'package:musify/widgets/friday_editorial_header.dart';
 import 'package:musify/widgets/friday_startup.dart';
 import 'package:musify/widgets/home_playback_tint.dart';
 import 'package:musify/widgets/liquid_glass.dart';
@@ -557,11 +555,11 @@ class _HomePageState extends State<HomePage> {
             fit: BoxFit.scaleDown,
             child: Text(appDisplayName, maxLines: 1, softWrap: false),
           ),
-          leading: const ExcludeSemantics(child: SizedBox(width: 56)),
+          automaticallyImplyLeading: false,
           actions: const [
             SizedBox(
               width: 56,
-              child: HomeUpdateButton(fallback: HomeDeveloperButton()),
+              child: HomeUpdateButton(),
             ),
           ],
           backgroundColor: Colors.transparent,
@@ -574,8 +572,8 @@ class _HomePageState extends State<HomePage> {
             frosted: true,
             child: SizedBox.expand(),
           ),
-          toolbarHeight: 64,
-          centerTitle: true,
+          toolbarHeight: 56,
+          centerTitle: false,
           floating: true,
           snap: true,
         ),
@@ -583,28 +581,14 @@ class _HomePageState extends State<HomePage> {
           padding: commonSingleChildScrollViewPadding,
           sliver: SliverList.list(
             children: [
-              ValueListenableBuilder<String?>(
-                valueListenable: announcementURL,
-                builder: (_, _url, __) {
-                  if (_url == null) return const SizedBox.shrink();
-                  final isSponsorshipAnnouncement =
-                      isSponsorshipAnnouncementUrl(_url);
-                  final _message = isSponsorshipAnnouncement
-                      ? context.l10n!.sponsorProject
-                      : context.l10n!.newAnnouncement;
-                  final _icon = isSponsorshipAnnouncement
-                      ? FluentIcons.heart_24_filled
-                      : FluentIcons.megaphone_24_filled;
-
-                  return AnnouncementBox(
-                    message: _message,
-                    url: _url,
-                    icon: _icon,
-                    onDismiss: () async {
-                      announcementURL.value = null;
-                    },
-                  );
-                },
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 5, 4, 12),
+                child: FridayEditorialHeader(
+                  eyebrow: 'DISCOVER',
+                  title: 'Find your next favorite',
+                  description: 'Handpicked tracks, artists and albums.',
+                  icon: Icons.graphic_eq_rounded,
+                ),
               ),
               EchoDiscovery(
                 key: ValueKey(_profile),

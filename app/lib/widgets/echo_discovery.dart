@@ -336,7 +336,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
       children: [
         const SizedBox(height: 3),
         SizedBox(
-          height: (MediaQuery.sizeOf(context).width * .79).clamp(232.0, 370.0),
+          height: (MediaQuery.sizeOf(context).width * .68).clamp(214.0, 330.0),
           child: PageView.builder(
             key: const ValueKey('friday-hero-pager'),
             controller: _page,
@@ -412,7 +412,7 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
           onPlay: (i) => unawaited(_playMix(more, moreTitle, i)),
         ),
         if (albums.isNotEmpty) ...[
-          const _Heading(title: 'Albums'),
+          const _Heading(title: 'Albums & releases'),
           _AlbumShelf(albums: albums),
         ],
         if (artists.isNotEmpty) ...[
@@ -946,7 +946,7 @@ class EchoLibraryShortcuts extends StatelessWidget {
                     SizedBox(
                       width: width,
                       child: LiquidGlass(
-                        radius: 22,
+                        radius: 20,
                         child: TextButton(
                           style: TextButton.styleFrom(
                             foregroundColor: Theme.of(context)
@@ -954,14 +954,18 @@ class EchoLibraryShortcuts extends StatelessWidget {
                                 .onSurface,
                             alignment: AlignmentDirectional.centerStart,
                             padding: const EdgeInsets.symmetric(horizontal: 10),
-                            minimumSize: const Size.fromHeight(48),
+                            minimumSize: const Size.fromHeight(62),
                           ),
                           onPressed: path == null
                               ? onCreatePlaylist
                               : () => context.push(path),
                           child: Row(
                             children: [
-                              Icon(icon, size: 19),
+                              Icon(
+                                icon,
+                                size: 19,
+                                color: Theme.of(context).colorScheme.primary,
+                              ),
                               const SizedBox(width: 7),
                               Expanded(
                                 child: Text(
