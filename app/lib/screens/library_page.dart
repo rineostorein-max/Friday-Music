@@ -23,7 +23,6 @@ import 'dart:async';
 
 import 'package:fluentui_system_icons/fluentui_system_icons.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:musify/widgets/friday_editorial_header.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/constants/app_constants.dart';
@@ -100,22 +99,17 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Widget _buildLibrary(BuildContext context) {
     return Scaffold(
-      appBar: GlassAppBar(title: Text(context.l10n!.library)),
+      appBar: GlassAppBar(
+        prominent: true,
+        title: Text(
+          context.l10n!.library,
+          style: const TextStyle(fontSize: 30, letterSpacing: -.7),
+        ),
+      ),
       body: Padding(
         padding: commonSingleChildScrollViewPadding,
         child: CustomScrollView(
           slivers: [
-            const SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(4, 5, 4, 10),
-                child: FridayEditorialHeader(
-                  eyebrow: 'YOUR COLLECTION',
-                  title: 'Make it yours',
-                  description: 'Favorites, downloads and playlists in one place.',
-                  icon: Icons.library_music_rounded,
-                ),
-              ),
-            ),
             SliverToBoxAdapter(
               child: EchoLibraryShortcuts(
                 onCreatePlaylist: _showCreateLocalPlaylistDialog,

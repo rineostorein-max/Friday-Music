@@ -187,21 +187,25 @@ class _BottomNavigationPageState extends State<BottomNavigationPage> {
                         minimum: const EdgeInsets.fromLTRB(14, 3, 14, 9),
                         child: LiquidGlass(
                           key: const ValueKey('lokify-glass-dock'),
-                          radius: 27,
+                          radius: 34,
                           dense: true,
-                          shadow: false,
+                          frosted: true,
                           child: NavigationBar(
                             backgroundColor: Colors.transparent,
                             surfaceTintColor: Colors.transparent,
-                            height: 65,
+                            height: 62,
+                            indicatorColor: Theme.of(context)
+                                .colorScheme
+                                .primary
+                                .withValues(alpha: .19),
+                            indicatorShape: const StadiumBorder(),
                             selectedIndex: _getCurrentIndex(
                               items,
                               isOfflineMode,
                             ),
                             labelBehavior:
                                 languageSetting == const Locale('en', '')
-                                ? NavigationDestinationLabelBehavior
-                                      .alwaysShow
+                                ? NavigationDestinationLabelBehavior.alwaysShow
                                 : NavigationDestinationLabelBehavior.alwaysHide,
                             onDestinationSelected: (index) =>
                                 _onTabTapped(index, items),

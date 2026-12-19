@@ -36,6 +36,7 @@ class EchoDiscovery extends StatefulWidget {
     this.startupPreview,
     this.category = HomeCategory.malayalam,
     this.onCategoryChanged,
+    this.immersiveHero = false,
   });
   final Future<EchoDiscoveryFeed> feed;
   final VoidCallback onRefresh;
@@ -44,6 +45,7 @@ class EchoDiscovery extends StatefulWidget {
   final bool playing;
   final HomeSongCatalog? catalog;
   final bool allowPagination;
+  final bool immersiveHero;
   final EchoDiscoveryFeed? startupPreview;
   final HomeCategory category;
   final ValueChanged<HomeCategory>? onCategoryChanged;
@@ -149,7 +151,10 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
             child: ListView.separated(
               scrollDirection: Axis.horizontal,
               itemCount: HomeCategory.values.length,
-              padding: const EdgeInsets.symmetric(vertical: 2),
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.immersiveHero ? 16 : 0,
+                vertical: 2,
+              ),
               separatorBuilder: (_, _) => const SizedBox(width: 6),
               itemBuilder: (_, index) {
                 final category = HomeCategory.values[index];
@@ -336,7 +341,9 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
       children: [
         const SizedBox(height: 3),
         SizedBox(
-          height: (MediaQuery.sizeOf(context).width * .68).clamp(214.0, 330.0),
+          height: widget.immersiveHero
+              ? (MediaQuery.sizeOf(context).height * .53).clamp(285.0, 465.0)
+              : (MediaQuery.sizeOf(context).width * .68).clamp(214.0, 330.0),
           child: PageView.builder(
             key: const ValueKey('friday-hero-pager'),
             controller: _page,
@@ -344,9 +351,12 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
             onPageChanged: (i) => setState(() => _index = i),
             itemCount: picks.length,
             itemBuilder: (context, i) => Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
+              padding: EdgeInsets.symmetric(
+                horizontal: widget.immersiveHero ? 0 : 4,
+              ),
               child: _FeatureCard(
                 key: ValueKey('lokify-feature-$i'),
+                immersive: widget.immersiveHero,
                 song: Map<String, dynamic>.from(picks[i]),
                 onTap: () => unawaited(_toggleHero(picks, i)),
                 playing:
@@ -377,51 +387,62 @@ class _EchoDiscoveryState extends State<EchoDiscovery>
             ),
           ),
         ),
-        _Heading(
-          title: 'Quick picks',
-          action: TextButton(
-            onPressed: suggestions.isEmpty
-                ? null
-                : () => unawaited(_playMix(suggestions, 'Quick picks')),
-            child: const Text('Play all'),
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: widget.immersiveHero ? 16 : 0,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Heading(
+                title: 'Quick picks',
+                action: TextButton(
+                  onPressed: suggestions.isEmpty
+                      ? null
+                      : () => unawaited(_playMix(suggestions, 'Quick picks')),
+                  child: const Text('Play all'),
+                ),
+              ),
+              _SongShelf(
+                key: ValueKey('mix-${_category.name}-${widget.edition}'),
+                songs: suggestions,
+                activeSong: widget.activeSong,
+                playing: widget.playing,
+                catalog: widget.allowPagination ? widget.catalog : null,
+                onPlay: (i) =>
+                    unawaited(_playMix(suggestions, 'Quick picks', i)),
+              ),
+              _Heading(
+                title: moreTitle,
+                action: IconButton(
+                  icon: const Icon(Icons.refresh_rounded),
+                  tooltip: 'Refresh song picks',
+                  onPressed: fetching ? null : widget.onRefresh,
+                ),
+              ),
+              _SongShelf(
+                key: ValueKey('more-songs-${_category.name}-${widget.edition}'),
+                listKey: const ValueKey('more-horizontal-song-catalog'),
+                songs: more,
+                activeSong: widget.activeSong,
+                playing: widget.playing,
+                catalog: widget.allowPagination ? widget.catalog : null,
+                onPlay: (i) => unawaited(_playMix(more, moreTitle, i)),
+              ),
+              if (albums.isNotEmpty) ...[
+                const _Heading(title: 'Albums & releases'),
+                _AlbumShelf(albums: albums),
+              ],
+              if (artists.isNotEmpty) ...[
+                const _Heading(title: 'Artists'),
+                _ArtistShelf(
+                  key: ValueKey('artist-${_category.name}-${widget.edition}'),
+                  artists: artists,
+                ),
+              ],
+            ],
           ),
         ),
-        _SongShelf(
-          key: ValueKey('mix-${_category.name}-${widget.edition}'),
-          songs: suggestions,
-          activeSong: widget.activeSong,
-          playing: widget.playing,
-          catalog: widget.allowPagination ? widget.catalog : null,
-          onPlay: (i) => unawaited(_playMix(suggestions, 'Quick picks', i)),
-        ),
-        _Heading(
-          title: moreTitle,
-          action: IconButton(
-            icon: const Icon(Icons.refresh_rounded),
-            tooltip: 'Refresh song picks',
-            onPressed: fetching ? null : widget.onRefresh,
-          ),
-        ),
-        _SongShelf(
-          key: ValueKey('more-songs-${_category.name}-${widget.edition}'),
-          listKey: const ValueKey('more-horizontal-song-catalog'),
-          songs: more,
-          activeSong: widget.activeSong,
-          playing: widget.playing,
-          catalog: widget.allowPagination ? widget.catalog : null,
-          onPlay: (i) => unawaited(_playMix(more, moreTitle, i)),
-        ),
-        if (albums.isNotEmpty) ...[
-          const _Heading(title: 'Albums & releases'),
-          _AlbumShelf(albums: albums),
-        ],
-        if (artists.isNotEmpty) ...[
-          const _Heading(title: 'Artists'),
-          _ArtistShelf(
-            key: ValueKey('artist-${_category.name}-${widget.edition}'),
-            artists: artists,
-          ),
-        ],
       ],
     );
   }
@@ -456,10 +477,12 @@ class _FeatureCard extends StatelessWidget {
     required this.song,
     required this.onTap,
     required this.playing,
+    this.immersive = false,
   });
   final Map<String, dynamic> song;
   final VoidCallback onTap;
   final bool playing;
+  final bool immersive;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -467,7 +490,7 @@ class _FeatureCard extends StatelessWidget {
     label: '${playing ? 'Pause' : 'Play'} ${song['title']}',
     child: Material(
       color: Theme.of(context).colorScheme.primaryContainer,
-      borderRadius: BorderRadius.circular(28),
+      borderRadius: BorderRadius.circular(immersive ? 0 : 28),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -478,49 +501,52 @@ class _FeatureCard extends StatelessWidget {
               url: listArtworkUrl(
                 song['lowResImage'] ?? song['image'] ?? song['highResImage'],
               ),
-              width: 200,
+              width: immersive ? 360 : 200,
             ),
             const _CoverSheen(),
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
-                  stops: [0, .42, 1],
+                  stops: const [0, .36, 1],
                   colors: [
-                    Color(0x63000000),
-                    Color(0x00000000),
-                    Color(0xef090817),
+                    const Color(0x60000000),
+                    const Color(0x0e000000),
+                    immersive
+                        ? Theme.of(context).colorScheme.surface
+                        : const Color(0xef090817),
                   ],
                 ),
               ),
             ),
-            Positioned(
-              top: 14,
-              left: 14,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: const Color(0x8f181521),
-                  borderRadius: BorderRadius.circular(24),
-                ),
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                  child: Text(
-                    appFeatureLabel,
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 1.3,
+            if (!immersive)
+              Positioned(
+                top: 14,
+                left: 14,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: const Color(0x8f181521),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: Text(
+                      appFeatureLabel,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.3,
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             Positioned(
-              left: 16,
-              right: 12,
-              bottom: 16,
+              left: immersive ? 20 : 16,
+              right: immersive ? 20 : 12,
+              bottom: immersive ? 22 : 16,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -529,13 +555,26 @@ class _FeatureCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
                       children: [
+                        if (immersive) ...[
+                          Text(
+                            'Quick picks',
+                            style: TextStyle(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                        ],
                         Text(
                           song['title']?.toString() ?? '',
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 26,
+                          style: TextStyle(
+                            color: immersive
+                                ? Theme.of(context).colorScheme.onSurface
+                                : Colors.white,
+                            fontSize: immersive ? 30 : 26,
                             height: 1.1,
                             fontWeight: FontWeight.w800,
                           ),
@@ -545,17 +584,32 @@ class _FeatureCard extends StatelessWidget {
                           song['movie']?.toString() ?? '',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white70),
+                          style: TextStyle(
+                            color: immersive
+                                ? Theme.of(context).colorScheme.onSurfaceVariant
+                                : Colors.white70,
+                          ),
                         ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 8),
-                  CircleAvatar(
-                    radius: 24,
-                    backgroundColor: Colors.white,
-                    child: LokifyHeroPlaybackIcon(playing: playing),
-                  ),
+                  if (immersive)
+                    FilledButton.tonalIcon(
+                      onPressed: onTap,
+                      icon: LokifyHeroPlaybackIcon(playing: playing),
+                      label: Text(playing ? 'Pause' : 'Play'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black,
+                      ),
+                    )
+                  else
+                    CircleAvatar(
+                      radius: 24,
+                      backgroundColor: Colors.white,
+                      child: LokifyHeroPlaybackIcon(playing: playing),
+                    ),
                 ],
               ),
             ),

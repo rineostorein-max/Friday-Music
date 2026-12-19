@@ -44,7 +44,6 @@ import 'package:musify/widgets/confirmation_dialog.dart';
 import 'package:musify/widgets/custom_bar.dart';
 import 'package:musify/widgets/custom_search_bar.dart';
 import 'package:musify/widgets/glass_modal.dart';
-import 'package:musify/widgets/friday_editorial_header.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
 import 'package:musify/widgets/section_title.dart';
@@ -478,7 +477,13 @@ class _SearchPageState extends State<SearchPage> {
     final input = _searchBar.text.trim();
 
     return Scaffold(
-      appBar: GlassAppBar(title: Text(context.l10n!.search)),
+      appBar: GlassAppBar(
+        prominent: true,
+        title: Text(
+          context.l10n!.search,
+          style: const TextStyle(fontSize: 30, letterSpacing: -.7),
+        ),
+      ),
       body: NotificationListener<ScrollNotification>(
         onNotification: (notification) {
           if (notification.depth != 0) return false;
@@ -511,17 +516,6 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
             if (input.isEmpty) ...[
-              const SliverPadding(
-                padding: EdgeInsets.fromLTRB(16, 6, 16, 10),
-                sliver: SliverToBoxAdapter(
-                  child: FridayEditorialHeader(
-                    eyebrow: 'FIND MUSIC',
-                    title: 'What sounds good?',
-                    description: 'Search for a song, artist or language.',
-                    icon: Icons.manage_search_rounded,
-                  ),
-                ),
-              ),
               SliverPadding(
                 padding: commonSingleChildScrollViewPadding,
                 sliver: SliverToBoxAdapter(child: _buildHistory()),
@@ -558,7 +552,10 @@ class _SearchPageState extends State<SearchPage> {
           true,
           key: listItemKey('search_discovery', i, _discovery[i]),
           showMusicDuration: true,
-          borderRadius: getItemBorderRadius(i, _discovery.length.clamp(0, 8).toInt()),
+          borderRadius: getItemBorderRadius(
+            i,
+            _discovery.length.clamp(0, 8).toInt(),
+          ),
         ),
       ),
     ),

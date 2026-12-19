@@ -34,12 +34,20 @@ class GlassHeaderSurface extends StatelessWidget {
 }
 
 class GlassAppBar extends AppBar {
-  GlassAppBar({super.key, super.title, super.leading, super.actions})
-    : super(
-        backgroundColor: Colors.transparent,
-        surfaceTintColor: Colors.transparent,
-        flexibleSpace: const GlassHeaderSurface(),
-      );
+  GlassAppBar({
+    super.key,
+    super.title,
+    super.leading,
+    super.actions,
+    bool prominent = false,
+  }) : super(
+         toolbarHeight: prominent ? 66 : null,
+         backgroundColor: Colors.transparent,
+         surfaceTintColor: Colors.transparent,
+         flexibleSpace: const GlassHeaderSurface(),
+         centerTitle: false,
+         titleSpacing: 16,
+       );
 }
 
 /// Low-cost layered glass: a translucent body and a directional highlight.
@@ -59,9 +67,7 @@ BoxDecoration liquidGlassDecoration(
       ? Color.lerp(Colors.white, colors.primary, .22)!
       : Colors.white;
   final top = Color.alphaBlend(
-    tint.withValues(
-      alpha: selected ? .22 : (dark ? (oled ? .14 : .10) : .61),
-    ),
+    tint.withValues(alpha: selected ? .22 : (dark ? (oled ? .14 : .10) : .61)),
     colors.surfaceContainerHigh.withValues(alpha: dense ? .94 : .66),
   );
   final bottom = Color.alphaBlend(

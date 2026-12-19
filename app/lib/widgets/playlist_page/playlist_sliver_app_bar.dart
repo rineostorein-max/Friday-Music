@@ -38,10 +38,10 @@ class PlaylistSliverAppBar extends StatelessWidget {
       pinned: true,
       expandedHeight: screenSize.width > screenSize.height ? 380 : 340,
       flexibleSpace: FlexibleSpaceBar(
-        centerTitle: true,
+        centerTitle: false,
         expandedTitleScale: 1.35,
         titlePadding: const EdgeInsetsDirectional.only(
-          start: 64,
+          start: 58,
           end: 64,
           bottom: 16,
         ),
@@ -55,9 +55,21 @@ class PlaylistSliverAppBar extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        background: Padding(
-          padding: const EdgeInsets.only(top: 56, bottom: 64),
-          child: Center(child: artwork),
+        background: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: RadialGradient(
+              center: const Alignment(0, -.12),
+              radius: .8,
+              colors: [
+                Theme.of(context).colorScheme.primary.withValues(alpha: .23),
+                Theme.of(context).colorScheme.surface,
+              ],
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 56, bottom: 64),
+            child: Center(child: artwork),
+          ),
         ),
       ),
     );

@@ -44,7 +44,6 @@ import 'package:musify/widgets/accent_picker.dart';
 import 'package:musify/widgets/bottom_sheet_bar.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
 import 'package:musify/widgets/confirmation_dialog.dart';
-import 'package:musify/widgets/friday_editorial_header.dart';
 import 'package:musify/widgets/glass_modal.dart';
 import 'package:musify/widgets/liquid_glass.dart';
 import 'package:musify/widgets/mini_player_bottom_space.dart';
@@ -84,15 +83,6 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     final content = Column(
       children: <Widget>[
-        const Padding(
-          padding: EdgeInsets.fromLTRB(4, 5, 4, 10),
-          child: FridayEditorialHeader(
-            eyebrow: 'YOUR PREFERENCES',
-            title: 'Set the mood',
-            description: 'Make Friday Music look and sound right for you.',
-            icon: Icons.tune_rounded,
-          ),
-        ),
         _buildPreferencesSection(context),
         _buildListeningSection(context),
         _buildToolsSection(context),
@@ -102,7 +92,13 @@ class _SettingsPageState extends State<SettingsPage> {
     );
 
     return Scaffold(
-      appBar: GlassAppBar(title: Text(context.l10n!.settings)),
+      appBar: GlassAppBar(
+        prominent: true,
+        title: Text(
+          context.l10n!.settings,
+          style: const TextStyle(fontSize: 30, letterSpacing: -.7),
+        ),
+      ),
       body: SingleChildScrollView(
         controller: _scroll,
         physics: const ClampingScrollPhysics(),
@@ -586,7 +582,8 @@ class _SettingsBar extends StatelessWidget {
       ),
       title: Text(title),
       subtitle: description == null ? null : Text(description!),
-      trailing: trailing ??
+      trailing:
+          trailing ??
           (onTap == null ? null : const Icon(Icons.chevron_right_rounded)),
       onTap: onTap,
     );

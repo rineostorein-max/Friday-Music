@@ -110,10 +110,6 @@ class NowPlayingControls extends StatelessWidget {
               ),
             ),
           ],
-          if (songActions != null) ...[
-            const SizedBox(height: 13),
-            songActions!,
-          ],
           const SizedBox(height: 8),
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
@@ -129,6 +125,10 @@ class NowPlayingControls extends StatelessWidget {
             miniIconSize: adjustedMiniIconSize,
             immersive: true,
           ),
+          if (songActions != null) ...[
+            const SizedBox(height: 12),
+            songActions!,
+          ],
         ],
       );
     }
@@ -528,63 +528,83 @@ class _PlaybackControlsRow extends StatelessWidget {
             return ValueListenableBuilder<AudioServiceRepeatMode>(
               valueListenable: repeatNotifier,
               builder: (_, repeatMode, __) {
+                final transport = Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _PlaybackControlButton(
+                      icon: FluentIcons.previous_24_regular,
+                      isEnabled: audioHandler.canSkipToPrevious,
+                      tooltip: context.l10n!.skipToPrevious,
+                      onPressed: () => audioHandler.skipToPrevious(),
+                      colorScheme: colorScheme,
+                      buttonConstraints: buttonConstraints,
+                      buttonPadding: buttonPadding,
+                      controlIconSize: controlIconSize,
+                      minButtonSize: minButtonSize,
+                      immersive: immersive,
+                    ),
+                    SizedBox(width: buttonSpacing),
+                    PlaybackIconButton(
+                      iconColor: immersive
+                          ? colorScheme.surface
+                          : colorScheme.onPrimary,
+                      backgroundColor: immersive
+                          ? colorScheme.onSurface
+                          : colorScheme.primary,
+                      iconSize: controlIconSize,
+                      padding: playPadding,
+                      shape: immersive
+                          ? const CircleBorder()
+                          : const StarBorder(
+                              points: 8,
+                              pointRounding: 0.8,
+                              valleyRounding: 0.2,
+                              innerRadiusRatio: 0.6,
+                            ),
+                    ),
+                    SizedBox(width: buttonSpacing),
+                    _PlaybackControlButton(
+                      icon: FluentIcons.next_24_regular,
+                      isEnabled:
+                          audioHandler.canSkipToNext ||
+                          repeatMode == AudioServiceRepeatMode.one,
+                      tooltip: context.l10n!.skipToNext,
+                      onPressed: () =>
+                          repeatMode == AudioServiceRepeatMode.one &&
+                              !audioHandler.hasNext
+                          ? audioHandler.playAgain()
+                          : audioHandler.skipToNext(),
+                      colorScheme: colorScheme,
+                      buttonConstraints: buttonConstraints,
+                      buttonPadding: buttonPadding,
+                      controlIconSize: controlIconSize,
+                      minButtonSize: minButtonSize,
+                      immersive: immersive,
+                    ),
+                  ],
+                );
                 return FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _PlaybackControlButton(
-                        icon: FluentIcons.previous_24_regular,
-                        isEnabled: audioHandler.canSkipToPrevious,
-                        tooltip: context.l10n!.skipToPrevious,
-                        onPressed: () => audioHandler.skipToPrevious(),
-                        colorScheme: colorScheme,
-                        buttonConstraints: buttonConstraints,
-                        buttonPadding: buttonPadding,
-                        controlIconSize: controlIconSize,
-                        minButtonSize: minButtonSize,
-                        immersive: immersive,
-                      ),
-                      SizedBox(width: buttonSpacing),
-                      PlaybackIconButton(
-                        iconColor: immersive
-                            ? colorScheme.surface
-                            : colorScheme.onPrimary,
-                        backgroundColor: immersive
-                            ? colorScheme.onSurface
-                            : colorScheme.primary,
-                        iconSize: controlIconSize,
-                        padding: playPadding,
-                        shape: immersive
-                            ? const CircleBorder()
-                            : const StarBorder(
-                                points: 8,
-                                pointRounding: 0.8,
-                                valleyRounding: 0.2,
-                                innerRadiusRatio: 0.6,
+                  child: immersive
+                      ? DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colorScheme.onSurface.withValues(alpha: .09),
+                            borderRadius: BorderRadius.circular(100),
+                            border: Border.all(
+                              color: colorScheme.onSurface.withValues(
+                                alpha: .16,
                               ),
-                      ),
-                      SizedBox(width: buttonSpacing),
-                      _PlaybackControlButton(
-                        icon: FluentIcons.next_24_regular,
-                        isEnabled:
-                            audioHandler.canSkipToNext ||
-                            repeatMode == AudioServiceRepeatMode.one,
-                        tooltip: context.l10n!.skipToNext,
-                        onPressed: () =>
-                            repeatMode == AudioServiceRepeatMode.one &&
-                                !audioHandler.hasNext
-                            ? audioHandler.playAgain()
-                            : audioHandler.skipToNext(),
-                        colorScheme: colorScheme,
-                        buttonConstraints: buttonConstraints,
-                        buttonPadding: buttonPadding,
-                        controlIconSize: controlIconSize,
-                        minButtonSize: minButtonSize,
-                        immersive: immersive,
-                      ),
-                    ],
-                  ),
+                            ),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 4,
+                            ),
+                            child: transport,
+                          ),
+                        )
+                      : transport,
                 );
               },
             );

@@ -40,3 +40,5 @@ The Flutter project is in [`app/`](app/). No ZIP is needed to browse the code.
 ## License and attribution
 
 Friday Music is based on [Musify](https://github.com/gokadzev/Musify), which credits [Harsh-23/Musify](https://github.com/Harsh-23/Musify) as its original inspiration. Upstream code: Copyright © 2026 Valeri Gokadze and contributors. See the included [GNU General Public License](app/LICENSE). The album art visible in the screenshots belongs to its respective rights holders.
+
+The immersive Home, floating dock, and Now Playing presentation were independently recreated in Flutter with visual inspiration from YumaPlayer by MuwMx. This branch does not import YumaPlayer code, assets, or services.

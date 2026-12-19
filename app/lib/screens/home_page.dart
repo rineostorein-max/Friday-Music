@@ -33,13 +33,11 @@ import 'package:musify/services/home_discovery_policy.dart';
 import 'package:musify/services/home_song_catalog.dart';
 import 'package:musify/services/home_seen_ledger.dart';
 import 'package:musify/services/home_startup_preview.dart';
-import 'package:musify/services/settings_manager.dart'
-    show offlineMode;
+import 'package:musify/services/settings_manager.dart' show offlineMode;
 import 'package:musify/utilities/app_utils.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
 import 'package:musify/widgets/developer_profile.dart';
 import 'package:musify/widgets/echo_discovery.dart';
-import 'package:musify/widgets/friday_editorial_header.dart';
 import 'package:musify/widgets/friday_startup.dart';
 import 'package:musify/widgets/home_playback_tint.dart';
 import 'package:musify/widgets/liquid_glass.dart';
@@ -551,17 +549,15 @@ class _HomePageState extends State<HomePage> {
       physics: const AlwaysScrollableScrollPhysics(),
       slivers: [
         SliverAppBar(
-          title: const FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Text(appDisplayName, maxLines: 1, softWrap: false),
+          title: const Row(
+            children: [
+              Icon(Icons.music_note_rounded, size: 25),
+              SizedBox(width: 8),
+              Flexible(child: Text(appDisplayName, maxLines: 1)),
+            ],
           ),
           automaticallyImplyLeading: false,
-          actions: const [
-            SizedBox(
-              width: 56,
-              child: HomeUpdateButton(),
-            ),
-          ],
+          actions: const [SizedBox(width: 56, child: HomeUpdateButton())],
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
           foregroundColor: Theme.of(context).colorScheme.onSurface,
@@ -577,33 +573,20 @@ class _HomePageState extends State<HomePage> {
           floating: true,
           snap: true,
         ),
-        SliverPadding(
-          padding: commonSingleChildScrollViewPadding,
-          sliver: SliverList.list(
-            children: [
-              const Padding(
-                padding: EdgeInsets.fromLTRB(4, 5, 4, 12),
-                child: FridayEditorialHeader(
-                  eyebrow: 'DISCOVER',
-                  title: 'Find your next favorite',
-                  description: 'Handpicked tracks, artists and albums.',
-                  icon: Icons.graphic_eq_rounded,
-                ),
-              ),
-              EchoDiscovery(
-                key: ValueKey(_profile),
-                feed: _discoveryFuture,
-                startupPreview: _startupPreview,
-                onRefresh: () => unawaited(_refreshHome()),
-                edition: _discoveryEdition,
-                activeSong: activeSong,
-                playing: playing,
-                catalog: _catalog,
-                allowPagination: false,
-                category: _category,
-                onCategoryChanged: _selectCategory,
-              ),
-            ],
+        SliverToBoxAdapter(
+          child: EchoDiscovery(
+            key: ValueKey(_profile),
+            feed: _discoveryFuture,
+            startupPreview: _startupPreview,
+            onRefresh: () => unawaited(_refreshHome()),
+            edition: _discoveryEdition,
+            activeSong: activeSong,
+            playing: playing,
+            catalog: _catalog,
+            allowPagination: false,
+            category: _category,
+            onCategoryChanged: _selectCategory,
+            immersiveHero: true,
           ),
         ),
         SliverPadding(

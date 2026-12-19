@@ -331,7 +331,7 @@ void main() {
     catalog.dispose();
   });
 
-  testWidgets('Home paints the startup snapshot before a delayed live page', (
+  testWidgets('Immersive Home shows playable preview before live metadata', (
     tester,
   ) async {
     final folder = await tester.runAsync(() async {
@@ -346,6 +346,10 @@ void main() {
       await Hive.close();
       await folder?.delete(recursive: true);
     });
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final page = Completer<DiscoverySongsPage>();
     final catalog = HomeSongCatalog(
       ledger: HomeSeenLedger(),
@@ -371,6 +375,7 @@ void main() {
                 child: EchoDiscovery(
                   feed: future,
                   startupPreview: preview,
+                  immersiveHero: true,
                   onRefresh: () {},
                   catalog: catalog,
                 ),
@@ -383,6 +388,12 @@ void main() {
     await tester.pump();
     final first = find.byKey(const ValueKey('lokify-feature-0'));
     expect(first, findsOneWidget);
+    expect(tester.getSize(first).width, 320);
+    expect(
+      find.descendant(of: first, matching: find.text('Play')),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
     final text = find.descendant(of: first, matching: find.byType(Text));
     expect(
       tester.widgetList<Text>(text).map((widget) => widget.data),

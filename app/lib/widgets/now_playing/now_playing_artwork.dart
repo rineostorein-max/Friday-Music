@@ -84,10 +84,9 @@ class NowPlayingArtwork extends StatelessWidget {
         borderRadius: BorderRadius.circular(borderRadius),
         boxShadow: [
           BoxShadow(
-            color: colorScheme.shadow.withValues(alpha: 0.15),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-            spreadRadius: 2,
+            color: colorScheme.primary.withValues(alpha: 0.22),
+            blurRadius: 34,
+            spreadRadius: 1,
           ),
         ],
       ),

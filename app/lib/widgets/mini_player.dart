@@ -42,9 +42,9 @@ class MiniPlayer extends StatefulWidget {
   const MiniPlayer({super.key});
 
   static const double playerHeight = 72;
-  static const double _borderRadius = 22;
+  static const double _borderRadius = 27;
   static const double _artworkSize = 52;
-  static const double _artworkRadius = 14;
+  static const double _artworkRadius = _artworkSize / 2;
 
   @override
   State<MiniPlayer> createState() => _MiniPlayerState();
@@ -209,7 +209,7 @@ class _MiniPlayerBodyState extends State<_MiniPlayerBody> {
               height: MiniPlayer.playerHeight,
               child: LiquidGlass(
                 radius: MiniPlayer._borderRadius,
-                selected: widget.playbackState.playing,
+                dense: true,
                 frosted: true,
                 shadow: true,
                 padding: const EdgeInsets.symmetric(horizontal: 10),

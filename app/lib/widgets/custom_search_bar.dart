@@ -61,7 +61,9 @@ class CustomSearchBar extends StatelessWidget {
         elevation: const WidgetStatePropertyAll(0),
         backgroundColor: WidgetStatePropertyAll(cs.surfaceContainerHigh),
         shape: WidgetStatePropertyAll(
-          RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          StadiumBorder(
+            side: BorderSide(color: cs.outlineVariant.withValues(alpha: .55)),
+          ),
         ),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 16),

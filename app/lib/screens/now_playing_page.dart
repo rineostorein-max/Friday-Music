@@ -98,10 +98,23 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
         context: context,
         useSafeArea: true,
         isScrollControlled: true,
-        showDragHandle: true,
-        builder: (_) => const FractionallySizedBox(
+        backgroundColor: Colors.transparent,
+        builder: (context) => FractionallySizedBox(
           heightFactor: .78,
-          child: SafeArea(top: false, child: QueueWidget()),
+          child: LiquidGlass(
+            radius: 30,
+            frosted: true,
+            dense: true,
+            child: SafeArea(
+              top: false,
+              child: Column(
+                children: [
+                  const _PlayerGrabber(),
+                  Expanded(child: QueueWidget()),
+                ],
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -177,6 +190,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   artwork: metadata.artUri,
                   active: true,
                   fadeAt: .96,
+                  ambient: true,
                 ),
                 Column(
                   children: [
@@ -211,70 +225,66 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     BuildContext context,
     String? originTitle, {
     VoidCallback? onQueue,
-  }) =>
-      PlayerVerticalSwipe(
-        up: false,
-        onSwipe: _minimize,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 5, 16, 7),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 48,
-                child: IconButton(
-                  key: const ValueKey('lokify-player-back'),
-                  iconSize: 30,
-                  color: Theme.of(context).colorScheme.onSurface,
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
-                  onPressed: () => Navigator.maybePop(context),
-                ),
-              ),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Now playing',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontSize: 13,
-                        letterSpacing: 2.15,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    if (originTitle != null && originTitle.isNotEmpty)
-                      Text(
-                        originTitle,
-                        key: const ValueKey('lokify-playback-origin'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                      ),
-                  ],
-                ),
-              ),
-              SizedBox(
-                width: 48,
-                child: onQueue == null
-                    ? null
-                    : IconButton(
-                        key: const ValueKey('friday-player-queue'),
-                        icon: const Icon(Icons.queue_music_rounded),
-                        tooltip: context.l10n!.queue,
-                        onPressed: onQueue,
-                      ),
-              ),
-            ],
+  }) => PlayerVerticalSwipe(
+    up: false,
+    onSwipe: _minimize,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 5, 16, 7),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 48,
+            child: IconButton(
+              key: const ValueKey('lokify-player-back'),
+              iconSize: 30,
+              color: Theme.of(context).colorScheme.onSurface,
+              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+              icon: const Icon(Icons.keyboard_arrow_down_rounded),
+              onPressed: () => Navigator.maybePop(context),
+            ),
           ),
-        ),
-      );
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Now playing',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontSize: 13,
+                    letterSpacing: .35,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (originTitle != null && originTitle.isNotEmpty)
+                  Text(
+                    originTitle,
+                    key: const ValueKey('lokify-playback-origin'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          SizedBox(
+            width: 48,
+            child: onQueue == null
+                ? null
+                : IconButton(
+                    key: const ValueKey('friday-player-queue'),
+                    icon: const Icon(Icons.queue_music_rounded),
+                    tooltip: context.l10n!.queue,
+                    onPressed: onQueue,
+                  ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _PlayerLayout extends StatelessWidget {
@@ -361,11 +371,7 @@ class _PlayerLayout extends StatelessWidget {
             onLyrics: showLyrics ? fullLyrics : null,
           ),
         );
-        final glassControls = LiquidGlass(
-          radius: 32,
-          dense: true,
-          selected: true,
-          selectedTint: colors.primary,
+        final glassControls = Padding(
           padding: EdgeInsets.fromLTRB(
             constraints.maxWidth < 360 ? 4 : 12,
             18,
@@ -487,45 +493,53 @@ class _FullLyrics extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(
-                    height:
-                        Theme.of(context).appBarTheme.toolbarHeight ??
-                        kToolbarHeight,
-                    child: AppBar(
-                      primary: false,
-                      leading: const BackButton(),
-                      backgroundColor: Colors.transparent,
-                      surfaceTintColor: Colors.transparent,
-                      title: Text(context.l10n!.lyrics),
-                      flexibleSpace: const LiquidGlass(
-                        radius: 0,
-                        frosted: true,
-                        child: SizedBox.expand(),
-                      ),
-                    ),
-                  ),
                   Padding(
                     key: const ValueKey('lokify-full-lyrics-track'),
-                    padding: const EdgeInsetsDirectional.fromSTEB(20, 2, 20, 7),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          song.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleMedium,
-                        ),
-                        if (song.artist case final artist?
-                            when artist.trim().isNotEmpty)
-                          Text(
-                            artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: colors.onSurfaceVariant),
+                    padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
+                    child: LiquidGlass(
+                      radius: 30,
+                      dense: true,
+                      child: Row(
+                        children: [
+                          BackButton(color: colors.onSurface),
+                          const SizedBox(width: 4),
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    context.l10n!.lyrics,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall,
+                                  ),
+                                  Text(
+                                    song.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                  if (song.artist case final artist?
+                                      when artist.trim().isNotEmpty)
+                                    Text(
+                                      artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
                           ),
-                      ],
+                          const SizedBox(width: 16),
+                        ],
+                      ),
                     ),
                   ),
                   Expanded(
@@ -542,5 +556,21 @@ class _FullLyrics extends StatelessWidget {
         ),
       );
     },
+  );
+}
+
+class _PlayerGrabber extends StatelessWidget {
+  const _PlayerGrabber();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 12, bottom: 4),
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.outline,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: const SizedBox(width: 36, height: 4),
+    ),
   );
 }
