@@ -49,8 +49,8 @@ android {
     }
 
     defaultConfig {
-        // Separate, permanent package identity for 14.2.0 and future updates.
-        applicationId = "com.lokify.music.fridayx"
+        // This edition never upgrades or shares storage with Friday Music.
+        applicationId = "app.fridaystudio.music"
         minSdk = 24
         targetSdk = 36
         versionCode = flutter.versionCode

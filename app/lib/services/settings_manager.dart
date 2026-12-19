@@ -103,7 +103,7 @@ String offlineSortSetting = Hive.box('settings')
 
 typedef LokifyAccent = ({Color color, bool followSystem});
 
-const defaultLokifyAccent = Color(0xff087bf5);
+const defaultLokifyAccent = Color(0xff78dcc2);
 
 Color _supportedAccent(Object? argb) {
   if (argb is int && availableColors.any((color) => color.toARGB32() == argb)) {

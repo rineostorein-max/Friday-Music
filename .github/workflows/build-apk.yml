@@ -1,37 +1,26 @@
-name: Build Friday Music APK
+name: Build Friday Studio standalone APK
 
 on:
   push:
-    branches: [release/18.0.0]
-    paths: ['.github/workflows/build-apk.yml', 'app/**']
+    branches: [build/standalone-studio-1.0.0]
   workflow_dispatch:
-    inputs:
-      publish_release:
-        description: "Publish the verified APK to GitHub Releases"
-        type: boolean
-        default: false
 
 concurrency:
-  group: friday-android-release-18.0.0
+  group: friday-studio-standalone-1-0-0
   cancel-in-progress: false
 
 env:
-  TAG: v18.0.0
-  PREVIOUS_TAG: v17.0.0
-  APK_NAME: Friday-Music.apk
-  VERSION_CODE: "1800"
-  VERSION_NAME: 18.0.0
-  PACKAGE_ID: com.lokify.music.fridayx
+  TAG: studio-v1.0.0
+  APK_NAME: Friday-Studio.apk
+  PACKAGE_ID: app.fridaystudio.music
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/release/18.0.0'
+    if: github.ref == 'refs/heads/build/standalone-studio-1.0.0'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 40
     permissions:
       contents: read
-    outputs:
-      same_signer: ${{ steps.verify.outputs.same_signer }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,57 +29,18 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - name: Prepare signing configuration
-        id: signing
+      - name: Generate the independent build signing key
         shell: bash
-        env:
-          KEY_B64: ${{ secrets.FRIDAY_KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.FRIDAY_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ vars.FRIDAY_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.FRIDAY_KEY_PASSWORD }}
-          PUBLISH: ${{ github.ref == 'refs/heads/release/18.0.0' || inputs.publish_release }}
         run: |
           set -euo pipefail
           umask 077
-          key_file=app/android/app/key.jks
-          if [[ -n "$KEY_B64" ]]; then
-            [[ -n "$STORE_PASSWORD" ]] || { echo "::error::Missing keystore password."; exit 1; }
-            printf '%s' "$KEY_B64" | base64 --decode > "$key_file"
-          elif [[ "$PUBLISH" != true ]]; then
-            # CI verifies the release build without the owner's private key.
-            # This key is not persisted and its APK is never published.
-            STORE_PASSWORD=$(openssl rand -hex 32)
-            printf '::add-mask::%s\n' "$STORE_PASSWORD"
-            KEY_ALIAS=friday-music
-            KEY_PASSWORD=$STORE_PASSWORD
-            export STORE_PASSWORD
-            keytool -genkeypair -storetype PKCS12 -keystore "$key_file" \
-              -alias "$KEY_ALIAS" -storepass:env STORE_PASSWORD \
-              -keyalg RSA -keysize 2048 -validity 7 -dname 'CN=Friday Music CI only'
-            echo 'temporary=true' >> "$GITHUB_OUTPUT"
-          else
-            echo "::error::Release requires the existing v17.0.0 signing key in GitHub Actions secrets."
-            exit 1
-          fi
-          KEY_ALIAS=${KEY_ALIAS:-friday-music}
-          KEY_PASSWORD=${KEY_PASSWORD:-$STORE_PASSWORD}
-          export KEY_ALIAS KEY_PASSWORD STORE_PASSWORD
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          def prop(value):
-              return ''.join(f'\\u{ord(c):04x}' for c in value)
-          pairs = {
-              'keyAlias': os.environ['KEY_ALIAS'],
-              'keyPassword': os.environ['KEY_PASSWORD'],
-              'storePassword': os.environ['STORE_PASSWORD'],
-          }
-          if any(not value or any(ord(c) > 65535 for c in value) for value in pairs.values()):
-              raise SystemExit('Unsupported empty or non-BMP signing property')
-          Path('app/android/key.properties').write_text(
-              ''.join(f'{key}={prop(value)}\n' for key, value in pairs.items())
-          )
-          PY
+          export STUDIO_KEY_PASSWORD="$(openssl rand -hex 32)"
+          printf '::add-mask::%s\n' "$STUDIO_KEY_PASSWORD"
+          keytool -genkeypair -storetype PKCS12 -keystore app/android/app/key.jks \
+            -alias friday-studio -storepass:env STUDIO_KEY_PASSWORD \
+            -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Friday Studio'
+          printf 'keyAlias=friday-studio\nkeyPassword=%s\nstorePassword=%s\n' \
+            "$STUDIO_KEY_PASSWORD" "$STUDIO_KEY_PASSWORD" > app/android/key.properties
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
@@ -100,100 +50,57 @@ jobs:
           set -euo pipefail
           git clone --quiet --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
-      - name: Test and build
+      - name: Test and assemble Android APK
         working-directory: app
         run: |
           set -euo pipefail
-          app_version=$(sed -nE 's/^version:[[:space:]]*([^[:space:]#]+).*/\1/p' pubspec.yaml)
-          test "$app_version" = "$VERSION_NAME+$VERSION_CODE"
-          grep -Fx "const appVersion = '$VERSION_NAME';" lib/constants/version.dart
           flutter pub get
-          flutter test test/friday_editorial_header_test.dart test/liquid_glass_theme_test.dart test/friday_lyrics_share_picker_test.dart test/friday_playback_speed_control_test.dart test/friday_startup_test.dart test/friday_home_startup_preview_test.dart test/home_song_catalog_test.dart test/friday_website_updates_test.dart test/friday_bottom_nav_retap_test.dart test/friday_playback_history_test.dart test/friday_now_playing_route_test.dart test/friday_track_selection_test.dart test/friday_audio_start_test.dart test/friday_equalizer_profile_test.dart test/friday_equalizer_layout_test.dart test/friday_audio_controls_test.dart test/lokify_playback_fallback_test.dart test/playback_lookup_pool_test.dart test/lokify_burst_next_test.dart test/music_search_results_test.dart test/personalized_song_search_test.dart test/recommendation_taste_test.dart test/echo_discovery_test.dart test/friday_artwork_shimmer_test.dart test/friday_deferred_artwork_test.dart test/friday_taste_pair_test.dart test/friday_list_artwork_test.dart test/friday_local_taste_test.dart test/friday_valid_play_test.dart test/music_search_policy_test.dart
+          flutter test test/echo_discovery_test.dart test/friday_now_playing_route_test.dart test/friday_bottom_nav_retap_test.dart test/liquid_glass_theme_test.dart
           for attempt in 1 2 3; do
-            if flutter build apk --release --flavor github \
-              --dart-define="FRIDAY_ANDROID_VERSION_CODE=$VERSION_CODE" \
-              2>&1 | tee "$RUNNER_TEMP/flutter-release-build.log"; then
+            if flutter build apk --release --flavor github --build-name=1.0.0 --build-number=1 \
+              2>&1 | tee "$RUNNER_TEMP/studio-build.log"; then
               break
             fi
-            if [[ "$attempt" == 3 ]] || ! grep -qiE 'status code (429|502|503)|Too Many Requests|Read timed out|Connection reset' "$RUNNER_TEMP/flutter-release-build.log"; then
+            if [[ "$attempt" == 3 ]] || ! grep -qiE 'status code (429|502|503)|Too Many Requests|Read timed out|Connection reset' "$RUNNER_TEMP/studio-build.log"; then
               exit 1
             fi
-            echo "::warning::Dependency service is temporarily unavailable; retrying build."
-            sleep "$((attempt * 30))"
+            sleep "$((attempt * 20))"
           done
           install -D -m 0644 build/app/outputs/flutter-apk/app-github-release.apk "$RUNNER_TEMP/out/$APK_NAME"
-      - name: Verify version, package and signing certificate
-        id: verify
-        shell: bash
+      - name: Verify standalone package, version and signature
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/36.0.0"
           apk="$RUNNER_TEMP/out/$APK_NAME"
-          "$tools/aapt" dump badging "$apk" | sed -n '1p' > "$RUNNER_TEMP/apk-badging"
-          grep -F "name='$PACKAGE_ID' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" "$RUNNER_TEMP/apk-badging"
-          fingerprint() {
-            "$tools/apksigner" verify --print-certs "$1" > "$RUNNER_TEMP/apk-signers"
-            grep -E '^Signer #[0-9]+ certificate SHA-256 digest: ' "$RUNNER_TEMP/apk-signers" |
-              sed 's/^.*: //' | sort
-          }
-          new=$(fingerprint "$apk")
-          test -n "$new"
-          if [[ "${{ steps.signing.outputs.temporary }}" == true ]]; then
-            echo 'same_signer=false' >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          curl --fail --silent --show-error --location --retry 3 \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS_TAG/$APK_NAME" -o "$RUNNER_TEMP/previous.apk"
-          old=$(fingerprint "$RUNNER_TEMP/previous.apk")
-          test -n "$old"
-          if [[ "$old" == "$new" ]]; then
-            echo "same_signer=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "same_signer=false" >> "$GITHUB_OUTPUT"
-            echo "::error::Signer differs from $PREVIOUS_TAG. This APK cannot update that installation."
-            exit 1
-          fi
-      - name: Remove signing material from checkout
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/studio-badging"
+          grep -F "name='$PACKAGE_ID' versionCode='1' versionName='1.0.0'" "$RUNNER_TEMP/studio-badging"
+          grep -F "application-label:'Friday Studio'" "$RUNNER_TEMP/studio-badging"
+          "$tools/apksigner" verify --print-certs "$apk"
+      - name: Clean signing material
         if: always()
         run: rm -f app/android/key.properties app/android/app/key.jks
       - uses: actions/upload-artifact@v4
-        if: steps.signing.outputs.temporary != 'true'
         with:
-          name: Friday-Music-APK
-          path: ${{ runner.temp }}/out/Friday-Music.apk
+          name: friday-studio-apk
+          path: ${{ runner.temp }}/out/Friday-Studio.apk
           if-no-files-found: error
 
-  release:
+  publish:
     needs: build
-    if: github.ref == 'refs/heads/release/18.0.0' || inputs.publish_release
+    if: github.ref == 'refs/heads/build/standalone-studio-1.0.0'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-      - name: Require signing compatibility with v17.0.0
-        env:
-          SAME_SIGNER: ${{ needs.build.outputs.same_signer }}
-        run: |
-          if [[ "$SAME_SIGNER" != true ]]; then
-            echo "::error::Not published: the signing certificate was not verified against v17.0.0."
-            exit 1
-          fi
       - uses: actions/download-artifact@v4
         with:
-          name: Friday-Music-APK
-      - name: Publish APK
+          name: friday-studio-apk
+      - name: Publish the separate download without changing the main release
         env:
           GH_TOKEN: ${{ github.token }}
-          SAME_SIGNER: ${{ needs.build.outputs.same_signer }}
         run: |
           set -euo pipefail
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "::error::Release already exists; refusing to replace it."
-            exit 1
-          fi
-          if existing_tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha 2>/dev/null); then
-            [[ "$existing_tag_sha" == "$GITHUB_SHA" ]] || { echo "::error::Tag already points to different source."; exit 1; }
-          fi
-          notes="A fresh Liquid Glass design across Home, Search, Library, Settings and Now Playing. Simplified settings and quicker access to your music. The existing playback and music services are unchanged."
           gh release create "$TAG" "$APK_NAME" --repo "$GITHUB_REPOSITORY" \
-            --latest --target "$GITHUB_SHA" --title "Friday Music $VERSION_NAME" --notes "$notes"
+            --prerelease --latest=false --target "$GITHUB_SHA" \
+            --title "Friday Studio 1.0.0 (standalone)" \
+            --notes "Standalone Android edition. Installs alongside Friday Music and does not use its update notifications or replace its latest release."

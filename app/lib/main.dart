@@ -24,7 +24,6 @@ import 'dart:async';
 import 'package:app_links/app_links.dart';
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
@@ -37,8 +36,6 @@ import 'package:musify/services/auto_offline_monitor.dart';
 import 'package:musify/services/data_manager.dart';
 import 'package:musify/services/desktop_media_artwork.dart';
 import 'package:musify/services/io_service.dart';
-import 'package:musify/services/friday_background_updates.dart';
-import 'package:musify/services/friday_website_updates.dart';
 import 'package:musify/services/linux_media_controls.dart';
 import 'package:musify/services/listening_stats_service.dart';
 import 'package:musify/services/local_files_service.dart';
@@ -47,7 +44,6 @@ import 'package:musify/services/playlist_sharing.dart';
 import 'package:musify/services/playlists_manager.dart';
 import 'package:musify/services/router_service.dart';
 import 'package:musify/services/settings_manager.dart';
-import 'package:musify/services/update_manager.dart';
 import 'package:musify/services/windows_media_controls.dart';
 import 'package:musify/theme/app_themes.dart';
 import 'package:musify/utilities/flutter_toast.dart';
@@ -159,56 +155,17 @@ class _MusifyState extends State<Musify> with WidgetsBindingObserver {
       );
     }
 
-    if (_websiteUpdatesEnabled) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        _checkWebsiteUpdate();
-        unawaited(initializeFridayBackgroundUpdates());
-      });
-    } else if (!isAndroidPlatform &&
-        !isFdroidBuild &&
-        !const bool.fromEnvironment('FRIDAY_PREVIEW')) {
-      if (shouldWeCheckUpdates.value == true) {
-        if (!isUpdateChecked && kReleaseMode) {
-          SchedulerBinding.instance.addPostFrameCallback((_) {
-            if (!offlineMode.value) {
-              unawaited(checkAppUpdates(automatic: true));
-            }
-            isUpdateChecked = true;
-          });
-        }
-      } else {
-        SchedulerBinding.instance.addPostFrameCallback((_) async {
-          if (!offlineMode.value) {
-            await fetchAnnouncementOnly();
-          }
-        });
-      }
-    }
+    // This standalone edition is not part of the Friday Music update channel.
   }
-
-  bool _leftForeground = false;
-  bool get _websiteUpdatesEnabled =>
-      isAndroidPlatform && !isFdroidBuild && kReleaseMode;
-
-  void _checkWebsiteUpdate() => unawaited(
-    checkFridayWebsiteUpdate(
-      () =>
-          mounted ? NavigationManager.parentNavigatorKey.currentContext : null,
-    ),
-  );
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (isAndroidPlatform) {
       if (state == AppLifecycleState.resumed) {
         _connectivity.start();
-        if (_leftForeground && _websiteUpdatesEnabled) _checkWebsiteUpdate();
-        _leftForeground = false;
       } else if (state == AppLifecycleState.paused ||
           state == AppLifecycleState.hidden ||
           state == AppLifecycleState.detached) {
-        _leftForeground = true;
         _connectivity.pause();
       }
     }

@@ -36,7 +36,6 @@ import 'package:musify/services/home_startup_preview.dart';
 import 'package:musify/services/settings_manager.dart' show offlineMode;
 import 'package:musify/utilities/app_utils.dart';
 import 'package:musify/widgets/bottom_tab_scope.dart';
-import 'package:musify/widgets/developer_profile.dart';
 import 'package:musify/widgets/echo_discovery.dart';
 import 'package:musify/widgets/friday_startup.dart';
 import 'package:musify/widgets/home_playback_tint.dart';
@@ -557,7 +556,6 @@ class _HomePageState extends State<HomePage> {
             ],
           ),
           automaticallyImplyLeading: false,
-          actions: const [SizedBox(width: 56, child: HomeUpdateButton())],
           backgroundColor: Colors.transparent,
           surfaceTintColor: Colors.transparent,
           foregroundColor: Theme.of(context).colorScheme.onSurface,

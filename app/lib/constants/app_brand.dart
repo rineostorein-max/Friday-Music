@@ -1,2 +1,2 @@
-const appDisplayName = 'Friday Music';
-const appFeatureLabel = 'FRIDAY MUSIC SELECTS';
+const appDisplayName = 'Friday Studio';
+const appFeatureLabel = 'STUDIO PICKS';
