@@ -74,7 +74,7 @@ class NowPlayingArtwork extends StatelessWidget {
             ? screenWidth * 0.80
             : screenWidth * 0.65);
 
-    final borderRadius = coverSize == null ? 24.0 : 12.0;
+    const borderRadius = 28.0;
     final canShowLyrics =
         !offlineMode.value &&
         !(metadata.extras?['isLive'] ?? false) &&

@@ -42,4 +42,7 @@ const availableColors = <Color>[
   Color(0xFFE2C09F), // Pale Peach
   Color(0xff91cef4), // Material Skycolor
   Color(0xFFAABBCC), // Light Steel Blue
+  Color(0xFFB7A4FA), // Moonlight
+  Color(0xFF78DCC2), // Sea Glass
+  Color(0xFFF39076), // Ember
 ];

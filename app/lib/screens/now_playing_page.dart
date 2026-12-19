@@ -33,6 +33,7 @@ import 'package:musify/widgets/now_playing/now_playing_artwork.dart';
 import 'package:musify/widgets/now_playing/now_playing_controls.dart';
 import 'package:musify/widgets/playback_icon_button.dart';
 import 'package:musify/widgets/player_vertical_swipe.dart';
+import 'package:musify/widgets/queue_list_view.dart';
 
 const nowPlayingRouteName = '/now-playing';
 final _openNowPlayingNavigators = <NavigatorState>{};
@@ -89,6 +90,21 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     if (ModalRoute.of(context)?.isCurrent == true) {
       Navigator.of(context).maybePop();
     }
+  }
+
+  void _openQueue() {
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        useSafeArea: true,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => const FractionallySizedBox(
+          heightFactor: .72,
+          child: SafeArea(top: false, child: QueueWidget()),
+        ),
+      ),
+    );
   }
 
   bool _onPlayerScroll(ScrollNotification notification) {
@@ -166,7 +182,8 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   children: [
                     _buildAppBar(
                       context,
-                      metadata.extras?['playbackOriginTitle'] as String?,
+                      metadata.extras?['playbackOriginTitle']?.toString(),
+                      onQueue: _openQueue,
                     ),
                     Expanded(
                       child: NotificationListener<ScrollNotification>(
@@ -190,7 +207,11 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
     );
   }
 
-  Widget _buildAppBar(BuildContext context, String? originTitle) =>
+  Widget _buildAppBar(
+    BuildContext context,
+    String? originTitle, {
+    VoidCallback? onQueue,
+  }) =>
       PlayerVerticalSwipe(
         up: false,
         onSwipe: _minimize,
@@ -205,7 +226,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   iconSize: 30,
                   color: Theme.of(context).colorScheme.onSurface,
                   tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  icon: const Icon(Icons.arrow_back_rounded),
+                  icon: const Icon(Icons.keyboard_arrow_down_rounded),
                   onPressed: () => Navigator.maybePop(context),
                 ),
               ),
@@ -239,7 +260,17 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   ],
                 ),
               ),
-              const SizedBox(width: 48),
+              SizedBox(
+                width: 48,
+                child: onQueue == null
+                    ? null
+                    : IconButton(
+                        key: const ValueKey('friday-player-queue'),
+                        icon: const Icon(Icons.queue_music_rounded),
+                        tooltip: context.l10n!.queue,
+                        onPressed: onQueue,
+                      ),
+              ),
             ],
           ),
         ),
@@ -330,17 +361,28 @@ class _PlayerLayout extends StatelessWidget {
             onLyrics: showLyrics ? fullLyrics : null,
           ),
         );
+        final glassControls = LiquidGlass(
+          radius: 30,
+          dense: true,
+          padding: EdgeInsets.fromLTRB(
+            constraints.maxWidth < 360 ? 4 : 12,
+            18,
+            constraints.maxWidth < 360 ? 4 : 12,
+            12,
+          ),
+          child: controls,
+        );
         final front = wide
             ? Row(
                 children: [
                   Expanded(child: artwork),
                   const SizedBox(width: 26),
-                  Expanded(child: controls),
+                  Expanded(child: glassControls),
                 ],
               )
             : Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [artwork, const SizedBox(height: 20), controls],
+                children: [artwork, const SizedBox(height: 18), glassControls],
               );
         return CustomScrollView(
           key: const PageStorageKey<String>('lokify-player-manual-scroll'),
@@ -365,10 +407,14 @@ class _PlayerLayout extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 540),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(18, 4, 18, 10),
-                      child: _InlineLyrics(
-                        metadata: metadata,
-                        onExpand: fullLyrics,
+                      padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+                      child: LiquidGlass(
+                        radius: 24,
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                        child: _InlineLyrics(
+                          metadata: metadata,
+                          onExpand: fullLyrics,
+                        ),
                       ),
                     ),
                   ),
