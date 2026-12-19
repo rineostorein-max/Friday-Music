@@ -235,7 +235,7 @@ class _NowPlayingPageState extends State<NowPlayingPage> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text(
-                      'NOW PLAYING',
+                      'Now playing',
                       textAlign: TextAlign.center,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontSize: 13,
